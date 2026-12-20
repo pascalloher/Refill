@@ -1,8 +1,4 @@
-/**
- * Tests der Firestore-Sicherheitsregeln. Laufen gegen den lokalen Emulator:
- *   npm run test:rules
- * Jeder Angriff (negative Menge, falscher Preis, fremdes Konto, Rollenwechsel …) muss scheitern.
- */
+// Tests der Firestore-Regeln gegen den Emulator: npm run test:rules
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
 import {
@@ -11,25 +7,25 @@ import {
 import { doc, getDoc, getDocs, collection, query, where, serverTimestamp, setDoc, Timestamp, updateDoc, deleteDoc } from 'firebase/firestore';
 
 let env: RulesTestEnvironment;
-const V = 'vereine/mfgo';
+const C = 'clubs/mfgo';
 
-const nutzer = {
-  anna: { uid: 'u-anna', email: 'anna@example.ch', mid: 'm-anna', rolle: 'mitglied' },
-  beat: { uid: 'u-beat', email: 'beat@example.ch', mid: 'm-beat', rolle: 'mitglied' },
-  helga: { uid: 'u-helga', email: 'helga@example.ch', mid: 'm-helga', rolle: 'helfer' },
-  kurt: { uid: 'u-kurt', email: 'kurt@example.ch', mid: 'm-kurt', rolle: 'kassier' },
-  rita: { uid: 'u-rita', email: 'rita@example.ch', mid: 'm-rita', rolle: 'revisor' }
+const users = {
+  anna: { uid: 'u-anna', email: 'anna@example.ch', memberId: 'm-anna', role: 'member' },
+  beat: { uid: 'u-beat', email: 'beat@example.ch', memberId: 'm-beat', role: 'member' },
+  helga: { uid: 'u-helga', email: 'helga@example.ch', memberId: 'm-helga', role: 'helper' },
+  kurt: { uid: 'u-kurt', email: 'kurt@example.ch', memberId: 'm-kurt', role: 'treasurer' },
+  rita: { uid: 'u-rita', email: 'rita@example.ch', memberId: 'm-rita', role: 'auditor' }
 } as const;
-type Name = keyof typeof nutzer;
+type User = keyof typeof users;
 
-const db = (n: Name, verified = true) =>
-  env.authenticatedContext(nutzer[n].uid, { email: nutzer[n].email, email_verified: verified }).firestore();
+const db = (n: User, verified = true) =>
+  env.authenticatedContext(users[n].uid, { email: users[n].email, email_verified: verified }).firestore();
 
-function konsum(n: Name, extra: Record<string, unknown> = {}) {
+function consumption(n: User, extra: Record<string, unknown> = {}) {
   return {
-    typ: 'konsum', mitgliedId: nutzer[n].mid, produktId: 'bier', produktName: 'Quöllfrisch',
-    menge: 1, preis: 250, betrag: 250, bezugsortId: 'platz', lagerortId: 'kuehl', helfertagId: null,
-    zeit: serverTimestamp(), clientZeit: Timestamp.now(), erfasstVon: nutzer[n].uid, ...extra
+    type: 'consumption', memberId: users[n].memberId, productId: 'bier', productName: 'Quöllfrisch',
+    quantity: 1, price: 250, amount: 250, pickupLocationId: 'platz', storageLocationId: 'kuehl', helperDayId: null,
+    createdAt: serverTimestamp(), clientTime: Timestamp.now(), createdBy: users[n].uid, ...extra
   };
 }
 
@@ -45,172 +41,172 @@ beforeEach(async () => {
   await env.clearFirestore();
   await env.withSecurityRulesDisabled(async (ctx) => {
     const f = ctx.firestore();
-    await setDoc(doc(f, V), { name: 'Modellfluggruppe Oberriet', kurz: 'MFGO', farbe: '#E30613' });
-    await setDoc(doc(f, 'vereine/andere'), { name: 'Anderer Verein', kurz: 'AV', farbe: '#1D4F86' });
-    for (const n of Object.values(nutzer)) {
-      await setDoc(doc(f, `${V}/mitglieder/${n.mid}`), { name: n.mid, vorname: '', email: n.email, telefon: '', rolle: n.rolle, aktiv: true, referenz: '', beitragsbefreit: false });
-      await setDoc(doc(f, `${V}/zugang/${n.email}`), { email: n.email, mitgliedId: n.mid, rolle: n.rolle });
+    await setDoc(doc(f, C), { name: 'Modellfluggruppe Oberriet', shortName: 'MFGO', color: '#E30613' });
+    await setDoc(doc(f, 'clubs/andere'), { name: 'Anderer Verein', shortName: 'AV', color: '#1D4F86' });
+    for (const n of Object.values(users)) {
+      await setDoc(doc(f, `${C}/members/${n.memberId}`), { lastName: n.memberId, firstName: '', email: n.email, phone: '', role: n.role, active: true, reference: '', feeExempt: false });
+      await setDoc(doc(f, `${C}/access/${n.email}`), { email: n.email, memberId: n.memberId, role: n.role });
     }
-    await setDoc(doc(f, `${V}/produkte/bier`), { name: 'Quöllfrisch', preis: 250, aktiv: true, kategorie: 'Bier/Saft' });
-    await setDoc(doc(f, `${V}/produkte/alt`), { name: 'Altes Produkt', preis: 100, aktiv: false, kategorie: 'Mineral' });
-    await setDoc(doc(f, `${V}/lagerorte/kuehl`), { name: 'Kühlschrank', aktiv: true });
-    await setDoc(doc(f, `${V}/bezugsorte/platz`), { name: 'Platz', aktiv: true, lagerortId: 'kuehl' });
-    const jetzt = Date.now();
-    await setDoc(doc(f, `${V}/helfertage/heute`), { anlass: 'Platzpflege', von: Timestamp.fromMillis(jetzt - 3600e3), bis: Timestamp.fromMillis(jetzt + 3600e3) });
-    await setDoc(doc(f, `${V}/helfertage/vorbei`), { anlass: 'Alt', von: Timestamp.fromMillis(jetzt - 10 * 86400e3), bis: Timestamp.fromMillis(jetzt - 9 * 86400e3) });
-    await setDoc(doc(f, `${V}/buchungen/b-beat`), { ...konsum('beat'), zeit: Timestamp.now() });
+    await setDoc(doc(f, `${C}/products/bier`), { name: 'Quöllfrisch', price: 250, active: true, category: 'Bier/Saft' });
+    await setDoc(doc(f, `${C}/products/alt`), { name: 'Altes Produkt', price: 100, active: false, category: 'Mineral' });
+    await setDoc(doc(f, `${C}/storageLocations/kuehl`), { name: 'Kühlschrank', active: true });
+    await setDoc(doc(f, `${C}/pickupLocations/platz`), { name: 'Platz', active: true, storageLocationId: 'kuehl' });
+    const now = Date.now();
+    await setDoc(doc(f, `${C}/helperDays/heute`), { occasion: 'Platzpflege', start: Timestamp.fromMillis(now - 3600e3), end: Timestamp.fromMillis(now + 3600e3) });
+    await setDoc(doc(f, `${C}/helperDays/vorbei`), { occasion: 'Alt', start: Timestamp.fromMillis(now - 10 * 86400e3), end: Timestamp.fromMillis(now - 9 * 86400e3) });
+    await setDoc(doc(f, `${C}/transactions/b-beat`), { ...consumption('beat'), createdAt: Timestamp.now() });
   });
 });
 
 describe('Konsum erfassen', () => {
   it('Mitglied bucht ein Bier für sich', async () => {
-    await assertSucceeds(setDoc(doc(db('anna'), `${V}/buchungen/x1`), konsum('anna')));
+    await assertSucceeds(setDoc(doc(db('anna'), `${C}/transactions/x1`), consumption('anna')));
   });
   it('mehrere Stück in einer Buchung', async () => {
-    await assertSucceeds(setDoc(doc(db('anna'), `${V}/buchungen/x1`), konsum('anna', { menge: 3, betrag: 750 })));
+    await assertSucceeds(setDoc(doc(db('anna'), `${C}/transactions/x1`), consumption('anna', { quantity: 3, amount: 750 })));
   });
   it('negative Menge wird abgelehnt', async () => {
-    await assertFails(setDoc(doc(db('anna'), `${V}/buchungen/x1`), konsum('anna', { menge: -2, betrag: -500 })));
+    await assertFails(setDoc(doc(db('anna'), `${C}/transactions/x1`), consumption('anna', { quantity: -2, amount: -500 })));
   });
   it('Menge 0 wird abgelehnt', async () => {
-    await assertFails(setDoc(doc(db('anna'), `${V}/buchungen/x1`), konsum('anna', { menge: 0, betrag: 0 })));
+    await assertFails(setDoc(doc(db('anna'), `${C}/transactions/x1`), consumption('anna', { quantity: 0, amount: 0 })));
   });
   it('Kommazahl als Menge wird abgelehnt', async () => {
-    await assertFails(setDoc(doc(db('anna'), `${V}/buchungen/x1`), konsum('anna', { menge: 0.5, betrag: 125 })));
+    await assertFails(setDoc(doc(db('anna'), `${C}/transactions/x1`), consumption('anna', { quantity: 0.5, amount: 125 })));
   });
   it('falscher Preis wird abgelehnt', async () => {
-    await assertFails(setDoc(doc(db('anna'), `${V}/buchungen/x1`), konsum('anna', { preis: 10, betrag: 10 })));
+    await assertFails(setDoc(doc(db('anna'), `${C}/transactions/x1`), consumption('anna', { price: 10, amount: 10 })));
   });
   it('Betrag passt nicht zu Preis × Menge', async () => {
-    await assertFails(setDoc(doc(db('anna'), `${V}/buchungen/x1`), konsum('anna', { betrag: 0 })));
+    await assertFails(setDoc(doc(db('anna'), `${C}/transactions/x1`), consumption('anna', { amount: 0 })));
   });
   it('inaktives Produkt wird abgelehnt', async () => {
-    await assertFails(setDoc(doc(db('anna'), `${V}/buchungen/x1`), konsum('anna', { produktId: 'alt', produktName: 'Altes Produkt', preis: 100, betrag: 100 })));
+    await assertFails(setDoc(doc(db('anna'), `${C}/transactions/x1`), consumption('anna', { productId: 'alt', productName: 'Altes Produkt', price: 100, amount: 100 })));
   });
   it('falscher Lagerort zum Bezugsort wird abgelehnt', async () => {
-    await assertFails(setDoc(doc(db('anna'), `${V}/buchungen/x1`), konsum('anna', { lagerortId: 'anderswo' })));
+    await assertFails(setDoc(doc(db('anna'), `${C}/transactions/x1`), consumption('anna', { storageLocationId: 'anderswo' })));
   });
   it('Buchung auf ein fremdes Konto wird abgelehnt', async () => {
-    await assertFails(setDoc(doc(db('anna'), `${V}/buchungen/x1`), konsum('anna', { mitgliedId: nutzer.beat.mid })));
+    await assertFails(setDoc(doc(db('anna'), `${C}/transactions/x1`), consumption('anna', { memberId: users.beat.memberId })));
   });
   it('Helfer darf für andere buchen', async () => {
-    await assertSucceeds(setDoc(doc(db('helga'), `${V}/buchungen/x1`), konsum('helga', { mitgliedId: nutzer.anna.mid })));
+    await assertSucceeds(setDoc(doc(db('helga'), `${C}/transactions/x1`), consumption('helga', { memberId: users.anna.memberId })));
   });
   it('erfundene Zeit wird abgelehnt', async () => {
-    await assertFails(setDoc(doc(db('anna'), `${V}/buchungen/x1`), konsum('anna', { zeit: Timestamp.fromMillis(Date.now() - 86400e3 * 30) })));
+    await assertFails(setDoc(doc(db('anna'), `${C}/transactions/x1`), consumption('anna', { createdAt: Timestamp.fromMillis(Date.now() - 86400e3 * 30) })));
   });
   it('unbekannte Felder werden abgelehnt', async () => {
-    await assertFails(setDoc(doc(db('anna'), `${V}/buchungen/x1`), konsum('anna', { rabatt: 100 })));
+    await assertFails(setDoc(doc(db('anna'), `${C}/transactions/x1`), consumption('anna', { discount: 100 })));
   });
   it('ohne bestätigte E-Mail kein Zugriff', async () => {
-    await assertFails(setDoc(doc(db('anna', false), `${V}/buchungen/x1`), konsum('anna')));
+    await assertFails(setDoc(doc(db('anna', false), `${C}/transactions/x1`), consumption('anna')));
   });
   it('fremder Verein ist gesperrt', async () => {
-    await assertFails(getDoc(doc(db('anna'), 'vereine/andere')));
-    await assertFails(setDoc(doc(db('anna'), 'vereine/andere/buchungen/x1'), konsum('anna')));
+    await assertFails(getDoc(doc(db('anna'), 'clubs/andere')));
+    await assertFails(setDoc(doc(db('anna'), 'clubs/andere/transactions/x1'), consumption('anna')));
   });
 });
 
 describe('Helfertag', () => {
   it('Betrag 0 während des Helfertags', async () => {
-    await assertSucceeds(setDoc(doc(db('anna'), `${V}/buchungen/x1`), konsum('anna', { helfertagId: 'heute', betrag: 0 })));
+    await assertSucceeds(setDoc(doc(db('anna'), `${C}/transactions/x1`), consumption('anna', { helperDayId: 'heute', amount: 0 })));
   });
   it('Betrag 0 an einem vergangenen Helfertag wird abgelehnt', async () => {
-    await assertFails(setDoc(doc(db('anna'), `${V}/buchungen/x1`), konsum('anna', { helfertagId: 'vorbei', betrag: 0 })));
+    await assertFails(setDoc(doc(db('anna'), `${C}/transactions/x1`), consumption('anna', { helperDayId: 'vorbei', amount: 0 })));
   });
   it('Betrag 0 ohne Helfertag wird abgelehnt', async () => {
-    await assertFails(setDoc(doc(db('anna'), `${V}/buchungen/x1`), konsum('anna', { betrag: 0 })));
+    await assertFails(setDoc(doc(db('anna'), `${C}/transactions/x1`), consumption('anna', { amount: 0 })));
   });
 });
 
 describe('Buchungen sind unveränderlich', () => {
   it('ändern verboten, auch für den Kassier', async () => {
-    await assertFails(updateDoc(doc(db('beat'), `${V}/buchungen/b-beat`), { menge: 0 }));
-    await assertFails(updateDoc(doc(db('kurt'), `${V}/buchungen/b-beat`), { betrag: 0 }));
+    await assertFails(updateDoc(doc(db('beat'), `${C}/transactions/b-beat`), { quantity: 0 }));
+    await assertFails(updateDoc(doc(db('kurt'), `${C}/transactions/b-beat`), { amount: 0 }));
   });
   it('löschen verboten', async () => {
-    await assertFails(deleteDoc(doc(db('beat'), `${V}/buchungen/b-beat`)));
-    await assertFails(deleteDoc(doc(db('kurt'), `${V}/buchungen/b-beat`)));
+    await assertFails(deleteDoc(doc(db('beat'), `${C}/transactions/b-beat`)));
+    await assertFails(deleteDoc(doc(db('kurt'), `${C}/transactions/b-beat`)));
   });
 });
 
 describe('Storno', () => {
-  const storno = (extra: Record<string, unknown> = {}) => ({
-    typ: 'storno', bezug: 'b-beat', mitgliedId: nutzer.beat.mid, produktId: 'bier', produktName: 'Quöllfrisch',
-    menge: -1, preis: 250, betrag: -250, bezugsortId: 'platz', lagerortId: 'kuehl', helfertagId: null,
-    zeit: serverTimestamp(), clientZeit: Timestamp.now(), erfasstVon: nutzer.beat.uid, ...extra
+  const reversal = (extra: Record<string, unknown> = {}) => ({
+    type: 'reversal', reversalOf: 'b-beat', memberId: users.beat.memberId, productId: 'bier', productName: 'Quöllfrisch',
+    quantity: -1, price: 250, amount: -250, pickupLocationId: 'platz', storageLocationId: 'kuehl', helperDayId: null,
+    createdAt: serverTimestamp(), clientTime: Timestamp.now(), createdBy: users.beat.uid, ...extra
   });
   it('eigene Buchung innert Frist stornieren', async () => {
-    await assertSucceeds(setDoc(doc(db('beat'), `${V}/buchungen/storno_b-beat`), storno()));
+    await assertSucceeds(setDoc(doc(db('beat'), `${C}/transactions/reversal_b-beat`), reversal()));
   });
   it('zweites Storno derselben Buchung scheitert', async () => {
-    await assertSucceeds(setDoc(doc(db('beat'), `${V}/buchungen/storno_b-beat`), storno()));
-    await assertFails(setDoc(doc(db('beat'), `${V}/buchungen/storno_b-beat`), storno()));
+    await assertSucceeds(setDoc(doc(db('beat'), `${C}/transactions/reversal_b-beat`), reversal()));
+    await assertFails(setDoc(doc(db('beat'), `${C}/transactions/reversal_b-beat`), reversal()));
   });
   it('Storno mit höherem Betrag als die Buchung scheitert', async () => {
-    await assertFails(setDoc(doc(db('beat'), `${V}/buchungen/storno_b-beat`), storno({ betrag: -2500, menge: -10 })));
+    await assertFails(setDoc(doc(db('beat'), `${C}/transactions/reversal_b-beat`), reversal({ amount: -2500, quantity: -10 })));
   });
   it('Storno unter anderer ID scheitert', async () => {
-    await assertFails(setDoc(doc(db('beat'), `${V}/buchungen/irgendwas`), storno()));
+    await assertFails(setDoc(doc(db('beat'), `${C}/transactions/irgendwas`), reversal()));
   });
   it('fremde Buchung stornieren scheitert', async () => {
-    await assertFails(setDoc(doc(db('anna'), `${V}/buchungen/storno_b-beat`), storno({ erfasstVon: nutzer.anna.uid })));
+    await assertFails(setDoc(doc(db('anna'), `${C}/transactions/reversal_b-beat`), reversal({ createdBy: users.anna.uid })));
   });
   it('Storno nach Ablauf der Frist scheitert', async () => {
     await env.withSecurityRulesDisabled(async (ctx) => {
-      await setDoc(doc(ctx.firestore(), `${V}/buchungen/b-alt`), { ...konsum('beat'), zeit: Timestamp.fromMillis(Date.now() - 3600e3) });
+      await setDoc(doc(ctx.firestore(), `${C}/transactions/b-alt`), { ...consumption('beat'), createdAt: Timestamp.fromMillis(Date.now() - 3600e3) });
     });
-    await assertFails(setDoc(doc(db('beat'), `${V}/buchungen/storno_b-alt`), storno({ bezug: 'b-alt' })));
+    await assertFails(setDoc(doc(db('beat'), `${C}/transactions/reversal_b-alt`), reversal({ reversalOf: 'b-alt' })));
   });
 });
 
 describe('Zahlungen und Rollen', () => {
-  const zahlung = (n: Name, extra: Record<string, unknown> = {}) => ({
-    typ: 'zahlung', mitgliedId: nutzer.anna.mid, betrag: -5000, art: 'twint', text: 'Zahlung TWINT', datum: '2027-04-17',
-    zeit: serverTimestamp(), erfasstVon: nutzer[n].uid, ...extra
+  const payment = (n: User, extra: Record<string, unknown> = {}) => ({
+    type: 'payment', memberId: users.anna.memberId, amount: -5000, method: 'twint', note: 'Zahlung TWINT', date: '2027-04-17',
+    createdAt: serverTimestamp(), createdBy: users[n].uid, ...extra
   });
   it('Kassier erfasst eine Zahlung', async () => {
-    await assertSucceeds(setDoc(doc(db('kurt'), `${V}/buchungen/z1`), zahlung('kurt')));
+    await assertSucceeds(setDoc(doc(db('kurt'), `${C}/transactions/z1`), payment('kurt')));
   });
   it('Mitglied kann sich keine Zahlung gutschreiben', async () => {
-    await assertFails(setDoc(doc(db('anna'), `${V}/buchungen/z1`), zahlung('anna')));
+    await assertFails(setDoc(doc(db('anna'), `${C}/transactions/z1`), payment('anna')));
   });
   it('Helfer kann keine Zahlung erfassen', async () => {
-    await assertFails(setDoc(doc(db('helga'), `${V}/buchungen/z1`), zahlung('helga')));
+    await assertFails(setDoc(doc(db('helga'), `${C}/transactions/z1`), payment('helga')));
   });
   it('Revisor kann nichts schreiben', async () => {
-    await assertFails(setDoc(doc(db('rita'), `${V}/buchungen/z1`), zahlung('rita')));
-    await assertFails(setDoc(doc(db('rita'), `${V}/produkte/bier`), { name: 'Quöllfrisch', preis: 1, aktiv: true }));
+    await assertFails(setDoc(doc(db('rita'), `${C}/transactions/z1`), payment('rita')));
+    await assertFails(setDoc(doc(db('rita'), `${C}/products/bier`), { name: 'Quöllfrisch', price: 1, active: true }));
   });
   it('Mitglied macht sich nicht selbst zum Kassier', async () => {
-    await assertFails(setDoc(doc(db('anna'), `${V}/zugang/${nutzer.anna.email}`), { email: nutzer.anna.email, mitgliedId: nutzer.anna.mid, rolle: 'kassier' }));
-    await assertFails(updateDoc(doc(db('anna'), `${V}/mitglieder/${nutzer.anna.mid}`), { rolle: 'kassier' }));
+    await assertFails(setDoc(doc(db('anna'), `${C}/access/${users.anna.email}`), { email: users.anna.email, memberId: users.anna.memberId, role: 'treasurer' }));
+    await assertFails(updateDoc(doc(db('anna'), `${C}/members/${users.anna.memberId}`), { role: 'treasurer' }));
   });
   it('Mitglied ändert keinen Preis', async () => {
-    await assertFails(updateDoc(doc(db('anna'), `${V}/produkte/bier`), { preis: 0 }));
+    await assertFails(updateDoc(doc(db('anna'), `${C}/products/bier`), { price: 0 }));
   });
   it('Kassier ändert Preis', async () => {
-    await assertSucceeds(setDoc(doc(db('kurt'), `${V}/produkte/bier`), { name: 'Quöllfrisch', preis: 280, aktiv: true, kategorie: 'Bier/Saft' }));
+    await assertSucceeds(setDoc(doc(db('kurt'), `${C}/products/bier`), { name: 'Quöllfrisch', price: 280, active: true, category: 'Bier/Saft' }));
   });
 });
 
 describe('Lesen', () => {
   it('Mitglied sieht eigene Buchungen', async () => {
-    await assertSucceeds(getDocs(query(collection(db('beat'), `${V}/buchungen`), where('mitgliedId', '==', nutzer.beat.mid))));
+    await assertSucceeds(getDocs(query(collection(db('beat'), `${C}/transactions`), where('memberId', '==', users.beat.memberId))));
   });
   it('Mitglied sieht keine fremden Buchungen', async () => {
-    await assertFails(getDocs(query(collection(db('anna'), `${V}/buchungen`), where('mitgliedId', '==', nutzer.beat.mid))));
-    await assertFails(getDocs(collection(db('anna'), `${V}/buchungen`)));
+    await assertFails(getDocs(query(collection(db('anna'), `${C}/transactions`), where('memberId', '==', users.beat.memberId))));
+    await assertFails(getDocs(collection(db('anna'), `${C}/transactions`)));
   });
   it('Revisor sieht alles', async () => {
-    await assertSucceeds(getDocs(collection(db('rita'), `${V}/buchungen`)));
+    await assertSucceeds(getDocs(collection(db('rita'), `${C}/transactions`)));
   });
   it('Mitglied sieht nur das eigene Mitgliederdokument', async () => {
-    await assertSucceeds(getDoc(doc(db('anna'), `${V}/mitglieder/${nutzer.anna.mid}`)));
-    await assertFails(getDoc(doc(db('anna'), `${V}/mitglieder/${nutzer.beat.mid}`)));
+    await assertSucceeds(getDoc(doc(db('anna'), `${C}/members/${users.anna.memberId}`)));
+    await assertFails(getDoc(doc(db('anna'), `${C}/members/${users.beat.memberId}`)));
   });
   it('Kassenbuch nur für Kassier und Revisor', async () => {
-    await assertFails(getDocs(collection(db('anna'), `${V}/kassabuch`)));
-    await assertSucceeds(getDocs(collection(db('kurt'), `${V}/kassabuch`)));
+    await assertFails(getDocs(collection(db('anna'), `${C}/cashBook`)));
+    await assertSucceeds(getDocs(collection(db('kurt'), `${C}/cashBook`)));
   });
 });

@@ -1,41 +1,36 @@
 import { useEffect, useState } from 'react';
-import {
-  collection, doc, onSnapshot, query, type QueryConstraint, type DocumentData
-} from 'firebase/firestore';
+import { collection, doc, onSnapshot, query, type QueryConstraint, type DocumentData } from 'firebase/firestore';
 import { db } from './firebase';
 
-export interface Lade<T> { daten: T; laedt: boolean; fehler: string | null; }
+export interface Loadable<T> { data: T; loading: boolean; error: string | null; }
 
-/** Live-Abfrage einer Sammlung unter vereine/{vid}/... */
-/** `schluessel` beschreibt die Bedingungen; ändert er sich, wird die Abfrage neu gestartet. */
-export function useSammlung<T extends { id: string }>(
-  pfad: string | null,
-  bedingungen: QueryConstraint[] = [],
-  schluessel = ''
-): Lade<T[]> {
-  const [zustand, setZustand] = useState<Lade<T[]>>({ daten: [], laedt: true, fehler: null });
+export function useCollection<T extends { id: string }>(
+  path: string | null,
+  constraints: QueryConstraint[] = [],
+  key = ''
+): Loadable<T[]> {
+  const [state, setState] = useState<Loadable<T[]>>({ data: [], loading: true, error: null });
   useEffect(() => {
-    if (!pfad) { setZustand({ daten: [], laedt: false, fehler: null }); return; }
-    const q = query(collection(db, pfad), ...bedingungen);
+    if (!path) { setState({ data: [], loading: false, error: null }); return; }
     return onSnapshot(
-      q,
-      (snap) => setZustand({ daten: snap.docs.map((d) => ({ id: d.id, ...(d.data() as DocumentData) }) as T), laedt: false, fehler: null }),
-      (e) => setZustand({ daten: [], laedt: false, fehler: e.message })
+      query(collection(db, path), ...constraints),
+      (snap) => setState({ data: snap.docs.map((d) => ({ id: d.id, ...(d.data() as DocumentData) }) as T), loading: false, error: null }),
+      (e) => setState({ data: [], loading: false, error: e.message })
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pfad, schluessel]);
-  return zustand;
+  }, [path, key]);
+  return state;
 }
 
-export function useDokument<T extends { id: string }>(pfad: string | null): Lade<T | null> {
-  const [zustand, setZustand] = useState<Lade<T | null>>({ daten: null, laedt: true, fehler: null });
+export function useDocument<T extends { id: string }>(path: string | null): Loadable<T | null> {
+  const [state, setState] = useState<Loadable<T | null>>({ data: null, loading: true, error: null });
   useEffect(() => {
-    if (!pfad) { setZustand({ daten: null, laedt: false, fehler: null }); return; }
+    if (!path) { setState({ data: null, loading: false, error: null }); return; }
     return onSnapshot(
-      doc(db, pfad),
-      (snap) => setZustand({ daten: snap.exists() ? ({ id: snap.id, ...snap.data() } as T) : null, laedt: false, fehler: null }),
-      (e) => setZustand({ daten: null, laedt: false, fehler: e.message })
+      doc(db, path),
+      (snap) => setState({ data: snap.exists() ? ({ id: snap.id, ...snap.data() } as T) : null, loading: false, error: null }),
+      (e) => setState({ data: null, loading: false, error: e.message })
     );
-  }, [pfad]);
-  return zustand;
+  }, [path]);
+  return state;
 }

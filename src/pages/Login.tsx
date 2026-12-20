@@ -4,73 +4,73 @@ import {
 } from 'firebase/auth';
 import { auth } from '../lib/firebase';
 
-type Modus = 'anmelden' | 'registrieren' | 'vergessen';
+type Mode = 'signIn' | 'signUp' | 'reset';
 
-const meldung = (code: string) => ({
+const MESSAGES: Record<string, string> = {
   'auth/invalid-credential': 'E-Mail oder Passwort stimmt nicht.',
   'auth/invalid-email': 'Diese E-Mail-Adresse ist ungültig.',
   'auth/email-already-in-use': 'Für diese E-Mail gibt es schon ein Konto. Bitte anmelden.',
   'auth/weak-password': 'Das Passwort braucht mindestens 8 Zeichen.',
   'auth/too-many-requests': 'Zu viele Versuche. Bitte warte einen Moment.',
   'auth/network-request-failed': 'Keine Verbindung. Bitte prüfe den Empfang.'
-} as Record<string, string>)[code] ?? 'Das hat nicht geklappt. Bitte versuche es nochmals.';
+};
 
 export default function Login() {
-  const [modus, setModus] = useState<Modus>('anmelden');
+  const [mode, setMode] = useState<Mode>('signIn');
   const [email, setEmail] = useState('');
-  const [pw, setPw] = useState('');
-  const [fehler, setFehler] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
   const [info, setInfo] = useState('');
-  const [laeuft, setLaeuft] = useState(false);
+  const [busy, setBusy] = useState(false);
 
-  async function senden(e: FormEvent) {
+  async function submit(e: FormEvent) {
     e.preventDefault();
-    setFehler(''); setInfo(''); setLaeuft(true);
+    setError(''); setInfo(''); setBusy(true);
     try {
       const mail = email.trim().toLowerCase();
-      if (modus === 'anmelden') await signInWithEmailAndPassword(auth, mail, pw);
-      else if (modus === 'registrieren') {
-        if (pw.length < 8) throw { code: 'auth/weak-password' };
-        const c = await createUserWithEmailAndPassword(auth, mail, pw);
-        await sendEmailVerification(c.user);
+      if (mode === 'signIn') await signInWithEmailAndPassword(auth, mail, password);
+      else if (mode === 'signUp') {
+        if (password.length < 8) throw { code: 'auth/weak-password' };
+        const cred = await createUserWithEmailAndPassword(auth, mail, password);
+        await sendEmailVerification(cred.user);
       } else {
         await sendPasswordResetEmail(auth, mail);
         setInfo('Wir haben dir eine E-Mail zum Zurücksetzen geschickt.');
       }
     } catch (err) {
-      setFehler(meldung((err as { code?: string }).code ?? ''));
-    } finally { setLaeuft(false); }
+      setError(MESSAGES[(err as { code?: string }).code ?? ''] ?? 'Das hat nicht geklappt. Bitte versuche es nochmals.');
+    } finally { setBusy(false); }
   }
 
   return (
     <div className="app">
-      <form className="app-inhalt" onSubmit={senden} style={{ justifyContent: 'center', paddingBottom: 40 }}>
-        <div className="kopf"><div className="logo" style={{ background: 'var(--dunkel)' }}>R</div><h1>Refill</h1></div>
-        <p className="grau" style={{ margin: 0 }}>
-          {modus === 'anmelden' && 'Melde dich mit der E-Mail-Adresse an, die dein Verein von dir hat.'}
-          {modus === 'registrieren' && 'Erstelle dein Konto mit der E-Mail-Adresse, die dein Verein von dir hat.'}
-          {modus === 'vergessen' && 'Wir schicken dir einen Link, um ein neues Passwort zu setzen.'}
+      <form className="app-content centered" onSubmit={submit}>
+        <div className="header"><div className="logo" style={{ background: 'var(--dark)' }}>R</div><h1>Refill</h1></div>
+        <p className="muted" style={{ margin: 0 }}>
+          {mode === 'signIn' && 'Melde dich mit der E-Mail-Adresse an, die dein Verein von dir hat.'}
+          {mode === 'signUp' && 'Erstelle dein Konto mit der E-Mail-Adresse, die dein Verein von dir hat.'}
+          {mode === 'reset' && 'Wir schicken dir einen Link, um ein neues Passwort zu setzen.'}
         </p>
-        <label className="feld">E-Mail
+        <label className="field">E-Mail
           <input type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
         </label>
-        {modus !== 'vergessen' && (
-          <label className="feld">Passwort
-            <input type="password" required minLength={modus === 'registrieren' ? 8 : undefined}
-              autoComplete={modus === 'registrieren' ? 'new-password' : 'current-password'}
-              value={pw} onChange={(e) => setPw(e.target.value)} />
+        {mode !== 'reset' && (
+          <label className="field">Passwort
+            <input type="password" required minLength={mode === 'signUp' ? 8 : undefined}
+              autoComplete={mode === 'signUp' ? 'new-password' : 'current-password'}
+              value={password} onChange={(e) => setPassword(e.target.value)} />
           </label>
         )}
-        {fehler && <div className="fehler">{fehler}</div>}
-        {info && <div className="hinweis">{info}</div>}
-        <button className="knopf primaer voll" disabled={laeuft}>
-          {modus === 'anmelden' ? 'Anmelden' : modus === 'registrieren' ? 'Konto erstellen' : 'Link senden'}
+        {error && <div className="error">{error}</div>}
+        {info && <div className="notice">{info}</div>}
+        <button className="btn primary full" disabled={busy}>
+          {mode === 'signIn' ? 'Anmelden' : mode === 'signUp' ? 'Konto erstellen' : 'Link senden'}
         </button>
-        <div className="reihe" style={{ justifyContent: 'space-between' }}>
-          {modus !== 'anmelden'
-            ? <button type="button" className="knopf klein" onClick={() => setModus('anmelden')}>Zur Anmeldung</button>
-            : <button type="button" className="knopf klein" onClick={() => setModus('registrieren')}>Konto erstellen</button>}
-          {modus !== 'vergessen' && <button type="button" className="knopf klein" onClick={() => setModus('vergessen')}>Passwort vergessen</button>}
+        <div className="row between">
+          {mode !== 'signIn'
+            ? <button type="button" className="btn small" onClick={() => setMode('signIn')}>Zur Anmeldung</button>
+            : <button type="button" className="btn small" onClick={() => setMode('signUp')}>Konto erstellen</button>}
+          {mode !== 'reset' && <button type="button" className="btn small" onClick={() => setMode('reset')}>Passwort vergessen</button>}
         </div>
       </form>
     </div>

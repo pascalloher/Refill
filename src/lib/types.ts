@@ -1,107 +1,106 @@
 import type { Timestamp } from 'firebase/firestore';
 
-export type Rolle = 'mitglied' | 'helfer' | 'kassier' | 'revisor';
+export type Role = 'member' | 'helper' | 'treasurer' | 'auditor';
 
-export interface Verein {
+export interface Club {
   id: string;
   name: string;
-  kurz: string;
-  farbe: string;
-  logoPfad?: string;
+  shortName: string;
+  color: string;
+  logoPath?: string;
   twint?: string;
-  schuldengrenze?: number; // Rappen
-  stornoMinuten?: number;
+  debtLimit?: number;
+  undoMinutes?: number;
 }
 
-export interface Zugang { email: string; mitgliedId: string; rolle: Rolle; }
+export interface Access { email: string; memberId: string; role: Role; }
 
-export interface Mitglied {
+export interface Member {
   id: string;
-  name: string;
-  vorname: string;
+  lastName: string;
+  firstName: string;
   email: string;
-  telefon: string;
-  rolle: Rolle;
-  aktiv: boolean;
-  referenz: string;
-  beitragsbefreit: boolean;
+  phone: string;
+  role: Role;
+  active: boolean;
+  reference: string;
+  feeExempt: boolean;
 }
 
-export interface Produkt {
+export interface Product {
   id: string;
   name: string;
-  kategorie: string;
-  preis: number; // Rappen
-  farbe: string;
-  aktiv: boolean;
-  sortierung: number;
-  einheit: string;
-  mindestbestand: Record<string, number>; // lagerortId -> Menge
+  category: string;
+  price: number;
+  color: string;
+  active: boolean;
+  sortOrder: number;
+  unit: string;
+  minStock: Record<string, number>;
 }
 
-export interface Lagerort { id: string; name: string; aktiv: boolean; konsum: boolean; }
-export interface Bezugsort { id: string; name: string; aktiv: boolean; lagerortId: string; }
+export interface StorageLocation { id: string; name: string; active: boolean; }
+export interface PickupLocation { id: string; name: string; active: boolean; storageLocationId: string; }
 
-export interface Helfertag {
+export interface HelperDay {
   id: string;
-  anlass: string;
-  von: Timestamp;
-  bis: Timestamp;
-  mitteilung: string;
+  occasion: string;
+  start: Timestamp;
+  end: Timestamp;
+  message: string;
 }
 
-export type BuchungTyp = 'konsum' | 'storno' | 'zahlung' | 'uebertrag' | 'korrektur';
+export type TransactionType = 'consumption' | 'reversal' | 'payment' | 'carryover' | 'adjustment';
+export type PaymentMethod = 'twint' | 'cash' | 'bank';
 
-export interface Buchung {
+export interface Transaction {
   id: string;
-  typ: BuchungTyp;
-  mitgliedId: string;
-  betrag: number; // Rappen; > 0 erhöht den offenen Betrag
-  zeit: Timestamp | null;
-  clientZeit?: Timestamp;
-  erfasstVon: string;
-  // Konsum / Storno
-  produktId?: string;
-  produktName?: string;
-  menge?: number;
-  preis?: number;
-  bezugsortId?: string;
-  lagerortId?: string;
-  helfertagId?: string | null;
-  bezug?: string;
-  // Kassier
-  art?: 'twint' | 'bar' | 'bank';
-  text?: string;
-  datum?: string;
-  beitrag?: number;
+  type: TransactionType;
+  memberId: string;
+  amount: number;
+  createdAt: Timestamp | null;
+  clientTime?: Timestamp;
+  createdBy: string;
+  productId?: string;
+  productName?: string;
+  quantity?: number;
+  price?: number;
+  pickupLocationId?: string;
+  storageLocationId?: string;
+  helperDayId?: string | null;
+  reversalOf?: string;
+  method?: PaymentMethod;
+  note?: string;
+  date?: string;
+  fee?: number;
 }
 
-export type LagerTyp = 'einkauf' | 'korrektur' | 'umlagerung' | 'inventur' | 'anfang';
-export interface Lagerbewegung {
+export type StockMovementType = 'purchase' | 'adjustment' | 'transfer' | 'stocktake' | 'opening';
+export interface StockMovement {
   id: string;
-  typ: LagerTyp;
-  produktId: string;
-  lagerortId: string;
-  menge: number;
-  grund: string;
-  einkaufId?: string;
-  zeit: Timestamp | null;
-  erfasstVon: string;
+  type: StockMovementType;
+  productId: string;
+  storageLocationId: string;
+  quantity: number;
+  reason: string;
+  purchaseId?: string;
+  createdAt: Timestamp | null;
+  createdBy: string;
 }
 
-export interface EinkaufPosition { produktId: string | null; text: string; menge: number; betrag: number; lagerortId: string | null; }
-export interface Einkauf {
+export interface PurchaseItem { productId: string | null; label: string; quantity: number; amount: number; storageLocationId: string | null; }
+export interface Purchase {
   id: string;
-  datum: string;
-  lieferant: string;
+  date: string;
+  supplier: string;
   total: number;
-  zahlungsart: 'vereinskarte' | 'bar' | 'privat';
-  bezahltVon: string;
-  positionen: EinkaufPosition[];
-  belegPfad: string | null;
-  status: 'entwurf' | 'freigegeben';
-  rueckerstattet: boolean;
+  paymentMethod: 'clubCard' | 'cash' | 'private';
+  paidBy: string;
+  items: PurchaseItem[];
+  receiptPath: string | null;
+  status: 'draft' | 'posted';
+  reimbursed: boolean;
 }
 
-export type KassaTyp = 'einnahme' | 'ausgabe' | 'bezug' | 'einzahlung' | 'differenz' | 'anfang';
-export interface Kassabuchung { id: string; datum: string; text: string; betrag: number; typ: KassaTyp; zeit: Timestamp | null; erfasstVon: string; }
+export type CashEntryType = 'income' | 'expense' | 'withdrawal' | 'deposit' | 'difference' | 'opening';
+export interface CashEntry { id: string; date: string; note: string; amount: number; type: CashEntryType; createdAt: Timestamp | null; createdBy: string; }

@@ -19,7 +19,6 @@ export const app = initializeApp({
 export const auth = getAuth(app);
 auth.languageCode = 'de';
 
-// Offline-fähig: Buchungen werden lokal gespeichert und übertragen, sobald wieder Empfang besteht.
 export const db = initializeFirestore(app, {
   localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() })
 });

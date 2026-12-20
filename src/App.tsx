@@ -1,49 +1,49 @@
 import { lazy, Suspense } from 'react';
 import { Navigate, Route, Routes, useParams } from 'react-router-dom';
-import { useSitzung, VereinProvider } from './lib/sitzung';
+import { ClubProvider, useSession } from './lib/session';
 import Login from './pages/Login';
-import EmailBestaetigen from './pages/EmailBestaetigen';
-import VereinWahl from './pages/VereinWahl';
-import Erfassen from './pages/Erfassen';
-import Konto from './pages/Konto';
-import Betreiber from './pages/Betreiber';
-const Verwaltung = lazy(() => import('./pages/admin/Verwaltung'));
+import VerifyEmail from './pages/VerifyEmail';
+import ClubSelect from './pages/ClubSelect';
+import Capture from './pages/Capture';
+import Account from './pages/Account';
+import Operator from './pages/Operator';
 
-function Laden() { return <div className="leer" style={{ paddingTop: 80 }}>Laden …</div>; }
+const AdminLayout = lazy(() => import('./pages/admin/AdminLayout'));
 
-function VereinRouten() {
-  const { vid } = useParams();
+function Loading() { return <div className="empty" style={{ paddingTop: 80 }}>Laden …</div>; }
+
+function ClubRoutes() {
+  const { clubId } = useParams();
   return (
-    <VereinProvider vid={vid!} fallback={<Laden />}>
+    <ClubProvider clubId={clubId!} fallback={<Loading />}>
       <Routes>
-        <Route path="erfassen" element={<Erfassen />} />
-        <Route path="konto" element={<Konto />} />
-        <Route path="verwaltung/*" element={<Suspense fallback={<Laden />}><Verwaltung /></Suspense>} />
-        <Route path="*" element={<Navigate to="erfassen" replace />} />
+        <Route path="capture" element={<Capture />} />
+        <Route path="account" element={<Account />} />
+        <Route path="admin/*" element={<Suspense fallback={<Loading />}><AdminLayout /></Suspense>} />
+        <Route path="*" element={<Navigate to="capture" replace />} />
       </Routes>
-    </VereinProvider>
+    </ClubProvider>
   );
+}
+
+function QrRedirect() {
+  const { clubId, locationId } = useParams();
+  try { localStorage.setItem(`refill.location.${clubId}`, locationId!); } catch { }
+  return <Navigate to={`/c/${clubId}/capture`} replace />;
 }
 
 export default function App() {
-  const { user, laedt } = useSitzung();
-  if (laedt && !user) return <Laden />;
+  const { user, loading } = useSession();
+  if (loading && !user) return <Loading />;
   if (!user) return <Login />;
-  if (!user.emailVerified) return <EmailBestaetigen />;
+  if (!user.emailVerified) return <VerifyEmail />;
   return (
     <Routes>
-      <Route path="/" element={<VereinWahl />} />
-      <Route path="/betreiber" element={<Betreiber />} />
-      <Route path="/v/:vid/*" element={<VereinRouten />} />
-      {/* QR-Code der Bezugsorte: /q/<verein>/<bezugsort> */}
-      <Route path="/q/:vid/:ort" element={<QrWeiter />} />
+      <Route path="/" element={<ClubSelect />} />
+      <Route path="/operator" element={<Operator />} />
+      <Route path="/c/:clubId/*" element={<ClubRoutes />} />
+      <Route path="/q/:clubId/:locationId" element={<QrRedirect />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );
-}
-
-function QrWeiter() {
-  const { vid, ort } = useParams();
-  try { localStorage.setItem(`refill.ort.${vid}`, ort!); } catch { /* egal */ }
-  return <Navigate to={`/v/${vid}/erfassen`} replace />;
 }

@@ -4,7 +4,7 @@ Getränkeliste für Vereine: Mitglieder erfassen ihre Getränke selbst auf dem S
 
 - **App für Mitglieder:** Anmeldung mit E-Mail und Passwort, Getränk mit einem Tippen erfassen (auch ohne Empfang), Rückgängig innert 10 Minuten, Konto mit Verlauf und laufendem Saldo, Helfertage.
 - **Verwaltung:** Übersicht, Mitglieder mit Saldo-Import aus Excel, Zahlungen, Kassabuch mit Kassensturz, Einkäufe mit Belegfoto, Inventar je Lagerort, Produkte und Preise, Helfertage, Berichte und Excel-Export, Vereinsprofil mit Logo und Farbe, Lager- und Bezugsorte mit QR-Schildern.
-- **Mehrere Vereine:** Alle Daten liegen unter `vereine/{vereinId}`. Die Sicherheitsregeln trennen die Vereine.
+- **Mehrere Vereine:** Alle Daten liegen unter `clubs/{clubId}`. Die Sicherheitsregeln trennen die Vereine.
 
 Technik: React, TypeScript, Vite, installierbare Web-App (PWA), Firebase Authentication, Firestore (offline-fähig), Storage, Hosting.
 
@@ -45,7 +45,7 @@ Die App ist danach unter `https://refill-bc364.web.app` erreichbar.
 
 1. In der App ein Konto erstellen und die E-Mail bestätigen.
 2. In der Firebase-Konsole unter **Authentication → Users** die **UID** dieses Kontos kopieren.
-3. In **Firestore** eine Sammlung `betreiber` anlegen und darin ein Dokument mit genau dieser UID als ID (ein beliebiges Feld, z. B. `name: "Pascal"`).
+3. In **Firestore** eine Sammlung `operators` anlegen und darin ein Dokument mit genau dieser UID als ID (ein beliebiges Feld, z. B. `name: "Pascal"`).
 4. App neu laden → «Vereine verwalten (Betreiber)» → Verein anlegen. Dabei wird der erste Kassier, ein Lagerort und ein Bezugsort erstellt.
 5. In der Verwaltung: Einstellungen (Logo, Farbe, TWINT, Orte), Produkte, Mitglieder (oder Salden importieren), Anfangsbestand im Inventar, Anfangsbestand im Kassabuch.
 
@@ -83,19 +83,21 @@ GitHub Actions führt Typprüfung, Regeltests und Build bei jedem Push aus (`.gi
 ## Datenmodell
 
 ```
-betreiber/{uid}
-vereine/{vereinId}                 name, kurz, farbe, logoPfad, twint, schuldengrenze
-  zugang/{email}                   email, mitgliedId, rolle   (wer sich anmelden darf)
-  mitglieder/{id}                  name, vorname, email, rolle, aktiv, referenz
-  produkte/{id}                    name, kategorie, preis (Rappen), farbe, aktiv, mindestbestand{lagerort: n}
-  lagerorte/{id}                   name, aktiv
-  bezugsorte/{id}                  name, aktiv, lagerortId
-  helfertage/{id}                  anlass, von, bis, mitteilung
-  buchungen/{id}                   typ (konsum|storno|zahlung|uebertrag|korrektur), mitgliedId, betrag (Rappen, > 0 = offen) …
-  lagerbewegungen/{id}             typ (einkauf|korrektur|umlagerung|inventur|anfang), produktId, lagerortId, menge
-  einkaeufe/{id}                   datum, lieferant, total, zahlungsart, positionen[], belegPfad, status
-  kassabuch/{id}                   datum, text, betrag, typ
+operators/{uid}
+clubs/{clubId}                     name, shortName, color, logoPath, twint, debtLimit
+  access/{email}                   email, memberId, role (member|helper|treasurer|auditor)   – wer sich anmelden darf
+  members/{id}                     lastName, firstName, email, phone, role, active, reference, feeExempt
+  products/{id}                    name, category, price (Rappen), color, active, sortOrder, unit, minStock{storageLocationId: n}
+  storageLocations/{id}            name, active
+  pickupLocations/{id}             name, active, storageLocationId
+  helperDays/{id}                  occasion, start, end, message
+  transactions/{id}                type (consumption|reversal|payment|carryover|adjustment), memberId, amount (Rappen, > 0 = offen) …
+  stockMovements/{id}              type (purchase|adjustment|transfer|stocktake|opening), productId, storageLocationId, quantity
+  purchases/{id}                   date, supplier, total, paymentMethod (clubCard|cash|private), items[], receiptPath, status (draft|posted)
+  cashBook/{id}                    date, note, amount, type (income|expense|withdrawal|deposit|difference|opening)
 ```
+
+Storage: `clubs/{clubId}/logo/…` (Logo, max. 2 MB) und `clubs/{clubId}/receipts/…` (Belege, max. 10 MB).
 
 Alle Beträge sind ganze Rappen. Saldo, Bestand und Kassenbestand werden aus den Buchungen berechnet.
 

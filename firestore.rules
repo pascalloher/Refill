@@ -1,214 +1,198 @@
 rules_version = '2';
 
-// Refill – Sicherheitsregeln
-// Grundsatz: Der App wird nie vertraut. Jede Buchung wird hier auf dem Server geprüft.
-// Alle Beträge sind ganze Rappen (int). Buchungen sind unveränderlich; Korrekturen sind Gegenbuchungen.
-
+// Der App wird nie vertraut: jede Buchung wird hier geprüft. Beträge sind ganze Rappen.
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // ---------- Hilfsfunktionen ----------
-    function angemeldet() {
+    function signedIn() {
       return request.auth != null && request.auth.token.email != null && request.auth.token.email_verified == true;
     }
-    function meineEmail() { return request.auth.token.email.lower(); }
-    function istBetreiber() {
-      return request.auth != null && exists(/databases/$(database)/documents/betreiber/$(request.auth.uid));
+    function myEmail() { return request.auth.token.email.lower(); }
+    function isOperator() {
+      return request.auth != null && exists(/databases/$(database)/documents/operators/$(request.auth.uid));
     }
-    function zugangPfad(v) { return /databases/$(database)/documents/vereine/$(v)/zugang/$(meineEmail()); }
-    function hatZugang(v) { return angemeldet() && exists(zugangPfad(v)); }
-    function zugang(v) { return get(zugangPfad(v)).data; }
-    function hatRolle(v, rollen) { return hatZugang(v) && zugang(v).rolle in rollen; }
-    function istKassier(v) { return hatRolle(v, ['kassier']); }
-    function istAdmin(v) { return istKassier(v) || istBetreiber(); }
-    function siehtAlles(v) { return hatRolle(v, ['kassier', 'revisor']) || istBetreiber(); }
-    function istHelfer(v) { return hatRolle(v, ['kassier', 'helfer']); }
-    function meinMitglied(v) { return zugang(v).mitgliedId; }
+    function accessPath(c) { return /databases/$(database)/documents/clubs/$(c)/access/$(myEmail()); }
+    function hasAccess(c) { return signedIn() && exists(accessPath(c)); }
+    function access(c) { return get(accessPath(c)).data; }
+    function hasRole(c, roles) { return hasAccess(c) && access(c).role in roles; }
+    function isTreasurer(c) { return hasRole(c, ['treasurer']); }
+    function isAdmin(c) { return isTreasurer(c) || isOperator(); }
+    function seesAll(c) { return hasRole(c, ['treasurer', 'auditor']) || isOperator(); }
+    function isHelper(c) { return hasRole(c, ['treasurer', 'helper']); }
+    function myMember(c) { return access(c).memberId; }
 
-    function vereinsDoc(v, sammlung, id) {
-      return get(/databases/$(database)/documents/vereine/$(v)/$(sammlung)/$(id)).data;
+    function clubDoc(c, coll, id) {
+      return get(/databases/$(database)/documents/clubs/$(c)/$(coll)/$(id)).data;
     }
-    function istText(x, max) { return x is string && x.size() <= max; }
-    function istRappen(x) { return x is int && x >= -10000000 && x <= 10000000; }
+    function isText(x, max) { return x is string && x.size() <= max; }
+    function isRappen(x) { return x is int && x >= -10000000 && x <= 10000000; }
 
-    // ---------- Betreiber (legt Vereine an; Dokument wird von Hand in der Konsole erstellt) ----------
-    match /betreiber/{uid} {
+    match /operators/{uid} {
       allow read: if request.auth != null && request.auth.uid == uid;
       allow write: if false;
     }
 
-    // Eigene Zugänge über alle Vereine finden (Vereinsauswahl beim Login)
-    match /{pfad=**}/zugang/{mail} {
-      allow read: if angemeldet() && resource.data.email == meineEmail();
+    match /{path=**}/access/{mail} {
+      allow read: if signedIn() && resource.data.email == myEmail();
     }
 
-    // ---------- Verein ----------
-    match /vereine/{v} {
-      function gueltigerVerein(d) {
-        return d.keys().hasOnly(['name', 'kurz', 'farbe', 'logoPfad', 'twint', 'schuldengrenze', 'stornoMinuten', 'erstellt'])
-          && istText(d.name, 80) && istText(d.kurz, 12)
-          && d.farbe is string && d.farbe.matches('^#[0-9A-Fa-f]{6}$')
-          && (!('schuldengrenze' in d) || istRappen(d.schuldengrenze))
-          && (!('stornoMinuten' in d) || (d.stornoMinuten is int && d.stornoMinuten >= 0 && d.stornoMinuten <= 10))
-          && (!('twint' in d) || istText(d.twint, 40))
-          && (!('logoPfad' in d) || istText(d.logoPfad, 200));
+    match /clubs/{c} {
+      function validClub(d) {
+        return d.keys().hasOnly(['name', 'shortName', 'color', 'logoPath', 'twint', 'debtLimit', 'undoMinutes', 'createdAt'])
+          && isText(d.name, 80) && isText(d.shortName, 12)
+          && d.color is string && d.color.matches('^#[0-9A-Fa-f]{6}$')
+          && (!('debtLimit' in d) || isRappen(d.debtLimit))
+          && (!('undoMinutes' in d) || (d.undoMinutes is int && d.undoMinutes >= 0 && d.undoMinutes <= 10))
+          && (!('twint' in d) || isText(d.twint, 40))
+          && (!('logoPath' in d) || isText(d.logoPath, 200));
       }
-      allow read: if hatZugang(v) || istBetreiber();
-      allow create: if istBetreiber() && gueltigerVerein(request.resource.data);
-      allow update: if istAdmin(v) && gueltigerVerein(request.resource.data);
+      allow read: if hasAccess(c) || isOperator();
+      allow create: if isOperator() && validClub(request.resource.data);
+      allow update: if isAdmin(c) && validClub(request.resource.data);
       allow delete: if false;
 
-      // Zugang: Dokument-ID = E-Mail in Kleinbuchstaben. Legt fest, wer sich anmelden darf und mit welcher Rolle.
-      match /zugang/{mail} {
-        allow read: if angemeldet() && (mail == meineEmail() || siehtAlles(v));
-        allow create, update: if istAdmin(v)
-          && request.resource.data.keys().hasOnly(['email', 'mitgliedId', 'rolle'])
+      match /access/{mail} {
+        allow read: if signedIn() && (mail == myEmail() || seesAll(c));
+        allow create, update: if isAdmin(c)
+          && request.resource.data.keys().hasOnly(['email', 'memberId', 'role'])
           && request.resource.data.email == mail
           && mail == mail.lower()
-          && request.resource.data.rolle in ['mitglied', 'helfer', 'kassier', 'revisor']
-          && existsAfter(/databases/$(database)/documents/vereine/$(v)/mitglieder/$(request.resource.data.mitgliedId));
-        allow delete: if istAdmin(v);
+          && request.resource.data.role in ['member', 'helper', 'treasurer', 'auditor']
+          && existsAfter(/databases/$(database)/documents/clubs/$(c)/members/$(request.resource.data.memberId));
+        allow delete: if isAdmin(c);
       }
 
-      match /mitglieder/{mid} {
-        allow read: if siehtAlles(v) || istHelfer(v) || (hatZugang(v) && meinMitglied(v) == mid);
-        allow create, update: if istAdmin(v)
-          && request.resource.data.keys().hasOnly(['name', 'vorname', 'email', 'telefon', 'rolle', 'aktiv', 'referenz', 'beitragsbefreit'])
-          && istText(request.resource.data.name, 80) && istText(request.resource.data.vorname, 80)
-          && request.resource.data.rolle in ['mitglied', 'helfer', 'kassier', 'revisor']
-          && request.resource.data.aktiv is bool;
+      match /members/{mid} {
+        allow read: if seesAll(c) || isHelper(c) || (hasAccess(c) && myMember(c) == mid);
+        allow create, update: if isAdmin(c)
+          && request.resource.data.keys().hasOnly(['lastName', 'firstName', 'email', 'phone', 'role', 'active', 'reference', 'feeExempt'])
+          && isText(request.resource.data.lastName, 80) && isText(request.resource.data.firstName, 80)
+          && request.resource.data.role in ['member', 'helper', 'treasurer', 'auditor']
+          && request.resource.data.active is bool;
         allow delete: if false;
       }
 
-      // Stammdaten: lesen alle mit Zugang, ändern nur Kassier
-      match /produkte/{id} {
-        allow read: if hatZugang(v) || istBetreiber();
-        allow write: if istAdmin(v)
-          && istText(request.resource.data.name, 60)
-          && istRappen(request.resource.data.preis) && request.resource.data.preis >= 0
-          && request.resource.data.aktiv is bool;
+      match /products/{id} {
+        allow read: if hasAccess(c) || isOperator();
+        allow write: if isAdmin(c)
+          && isText(request.resource.data.name, 60)
+          && isRappen(request.resource.data.price) && request.resource.data.price >= 0
+          && request.resource.data.active is bool;
       }
-      match /lagerorte/{id} {
-        allow read: if hatZugang(v) || istBetreiber();
-        allow write: if istAdmin(v) && istText(request.resource.data.name, 60) && request.resource.data.aktiv is bool;
+      match /storageLocations/{id} {
+        allow read: if hasAccess(c) || isOperator();
+        allow write: if isAdmin(c) && isText(request.resource.data.name, 60) && request.resource.data.active is bool;
       }
-      match /bezugsorte/{id} {
-        allow read: if hatZugang(v) || istBetreiber();
-        allow write: if istAdmin(v) && istText(request.resource.data.name, 60) && request.resource.data.aktiv is bool
-          && existsAfter(/databases/$(database)/documents/vereine/$(v)/lagerorte/$(request.resource.data.lagerortId));
+      match /pickupLocations/{id} {
+        allow read: if hasAccess(c) || isOperator();
+        allow write: if isAdmin(c) && isText(request.resource.data.name, 60) && request.resource.data.active is bool
+          && existsAfter(/databases/$(database)/documents/clubs/$(c)/storageLocations/$(request.resource.data.storageLocationId));
       }
-      match /helfertage/{id} {
-        allow read: if hatZugang(v) || istBetreiber();
-        allow write: if istAdmin(v) && istText(request.resource.data.anlass, 80)
-          && request.resource.data.von is timestamp && request.resource.data.bis is timestamp
-          && request.resource.data.bis > request.resource.data.von;
+      match /helperDays/{id} {
+        allow read: if hasAccess(c) || isOperator();
+        allow write: if isAdmin(c) && isText(request.resource.data.occasion, 80)
+          && request.resource.data.start is timestamp && request.resource.data.end is timestamp
+          && request.resource.data.end > request.resource.data.start;
       }
 
-      // ---------- Buchungen (Saldo der Mitglieder) ----------
-      // betrag > 0 erhöht den offenen Betrag (Konsum), betrag < 0 senkt ihn (Zahlung, Storno).
-      match /buchungen/{bid} {
-        allow read: if siehtAlles(v) || (hatZugang(v) && resource.data.mitgliedId == meinMitglied(v));
-        allow create: if konsumOk(v, request.resource.data)
-          || stornoOk(v, bid, request.resource.data)
-          || kassierBuchungOk(v, request.resource.data);
+      // amount > 0 erhöht den offenen Betrag, amount < 0 senkt ihn
+      match /transactions/{tid} {
+        allow read: if seesAll(c) || (hasAccess(c) && resource.data.memberId == myMember(c));
+        allow create: if consumptionOk(c, request.resource.data)
+          || reversalOk(c, tid, request.resource.data)
+          || treasurerEntryOk(c, request.resource.data);
         allow update, delete: if false;
       }
 
-      function helfertagLaeuft(v, hid) {
-        let h = vereinsDoc(v, 'helfertage', hid);
-        // 24 Stunden Kulanz für Buchungen, die offline erfasst und später übertragen werden
-        return request.time >= h.von && request.time <= h.bis + duration.value(24, 'h');
+      function helperDayRunning(c, hid) {
+        let h = clubDoc(c, 'helperDays', hid);
+        // 24 h Kulanz für offline erfasste Buchungen
+        return request.time >= h.start && request.time <= h.end + duration.value(24, 'h');
       }
 
-      function konsumOk(v, d) {
-        let p = vereinsDoc(v, 'produkte', d.produktId);
-        let b = vereinsDoc(v, 'bezugsorte', d.bezugsortId);
-        return hatZugang(v)
-          && d.keys().hasOnly(['typ', 'mitgliedId', 'produktId', 'produktName', 'menge', 'preis', 'betrag',
-                               'bezugsortId', 'lagerortId', 'helfertagId', 'zeit', 'clientZeit', 'erfasstVon'])
-          && d.keys().hasAll(['typ', 'mitgliedId', 'produktId', 'produktName', 'menge', 'preis', 'betrag',
-                              'bezugsortId', 'lagerortId', 'helfertagId', 'zeit', 'clientZeit', 'erfasstVon'])
-          && d.typ == 'konsum'
-          // für sich selbst, oder als Helfer/Kassier für ein bestehendes Mitglied
-          && (d.mitgliedId == meinMitglied(v)
-              || (istHelfer(v) && exists(/databases/$(database)/documents/vereine/$(v)/mitglieder/$(d.mitgliedId))))
-          && d.menge is int && d.menge >= 1 && d.menge <= 20
-          && p.aktiv == true && d.preis == p.preis && d.produktName == p.name
-          && b.aktiv == true && d.lagerortId == b.lagerortId
-          && d.zeit == request.time && d.clientZeit is timestamp
-          && d.erfasstVon == request.auth.uid
-          && ((d.helfertagId == null && d.betrag == d.preis * d.menge)
-              || (d.helfertagId is string && d.betrag == 0 && helfertagLaeuft(v, d.helfertagId)));
+      function consumptionOk(c, d) {
+        let p = clubDoc(c, 'products', d.productId);
+        let loc = clubDoc(c, 'pickupLocations', d.pickupLocationId);
+        return hasAccess(c)
+          && d.keys().hasOnly(['type', 'memberId', 'productId', 'productName', 'quantity', 'price', 'amount',
+                               'pickupLocationId', 'storageLocationId', 'helperDayId', 'createdAt', 'clientTime', 'createdBy'])
+          && d.keys().hasAll(['type', 'memberId', 'productId', 'productName', 'quantity', 'price', 'amount',
+                              'pickupLocationId', 'storageLocationId', 'helperDayId', 'createdAt', 'clientTime', 'createdBy'])
+          && d.type == 'consumption'
+          && (d.memberId == myMember(c)
+              || (isHelper(c) && exists(/databases/$(database)/documents/clubs/$(c)/members/$(d.memberId))))
+          && d.quantity is int && d.quantity >= 1 && d.quantity <= 20
+          && p.active == true && d.price == p.price && d.productName == p.name
+          && loc.active == true && d.storageLocationId == loc.storageLocationId
+          && d.createdAt == request.time && d.clientTime is timestamp
+          && d.createdBy == request.auth.uid
+          && ((d.helperDayId == null && d.amount == d.price * d.quantity)
+              || (d.helperDayId is string && d.amount == 0 && helperDayRunning(c, d.helperDayId)));
       }
 
-      // Storno: nur die eigene Erfassung, nur innerhalb der Frist, nur einmal (ID = storno_<Buchung>)
-      function stornoOk(v, bid, d) {
-        let o = vereinsDoc(v, 'buchungen', d.bezug);
-        return hatZugang(v)
-          && d.keys().hasOnly(['typ', 'bezug', 'mitgliedId', 'produktId', 'produktName', 'menge', 'preis', 'betrag',
-                               'bezugsortId', 'lagerortId', 'helfertagId', 'zeit', 'clientZeit', 'erfasstVon'])
-          && d.bezug is string && bid == 'storno_' + d.bezug
-          && d.typ == 'storno' && o.typ == 'konsum'
-          && o.erfasstVon == request.auth.uid
-          && request.time < o.zeit + duration.value(10, 'm')
-          && d.mitgliedId == o.mitgliedId && d.produktId == o.produktId && d.produktName == o.produktName
-          && d.preis == o.preis && d.menge == -o.menge && d.betrag == -o.betrag
-          && d.bezugsortId == o.bezugsortId && d.lagerortId == o.lagerortId && d.helfertagId == o.helfertagId
-          && d.zeit == request.time && d.clientZeit is timestamp
-          && d.erfasstVon == request.auth.uid;
+      function reversalOk(c, tid, d) {
+        let o = clubDoc(c, 'transactions', d.reversalOf);
+        return hasAccess(c)
+          && d.keys().hasOnly(['type', 'reversalOf', 'memberId', 'productId', 'productName', 'quantity', 'price', 'amount',
+                               'pickupLocationId', 'storageLocationId', 'helperDayId', 'createdAt', 'clientTime', 'createdBy'])
+          && d.reversalOf is string && tid == 'reversal_' + d.reversalOf
+          && d.type == 'reversal' && o.type == 'consumption'
+          && o.createdBy == request.auth.uid
+          && request.time < o.createdAt + duration.value(10, 'm')
+          && d.memberId == o.memberId && d.productId == o.productId && d.productName == o.productName
+          && d.price == o.price && d.quantity == -o.quantity && d.amount == -o.amount
+          && d.pickupLocationId == o.pickupLocationId && d.storageLocationId == o.storageLocationId
+          && d.helperDayId == o.helperDayId
+          && d.createdAt == request.time && d.clientTime is timestamp
+          && d.createdBy == request.auth.uid;
       }
 
-      // Kassier: Zahlungen, Saldoübertrag, Korrekturen (immer als neue Buchung, nie als Änderung)
-      function kassierBuchungOk(v, d) {
-        return istAdmin(v)
-          && d.typ in ['zahlung', 'uebertrag', 'korrektur']
-          && d.keys().hasOnly(['typ', 'mitgliedId', 'betrag', 'art', 'text', 'datum', 'zeit', 'erfasstVon', 'beitrag'])
-          && d.mitgliedId is string
-          && existsAfter(/databases/$(database)/documents/vereine/$(v)/mitglieder/$(d.mitgliedId))
-          && istRappen(d.betrag)
-          && (d.typ != 'zahlung' || (d.betrag < 0 && d.art in ['twint', 'bar', 'bank']))
-          && istText(d.text, 200)
-          && d.datum is string && d.datum.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
-          && d.zeit == request.time && d.erfasstVon == request.auth.uid;
+      function treasurerEntryOk(c, d) {
+        return isAdmin(c)
+          && d.type in ['payment', 'carryover', 'adjustment']
+          && d.keys().hasOnly(['type', 'memberId', 'amount', 'method', 'note', 'date', 'createdAt', 'createdBy', 'fee'])
+          && d.memberId is string
+          && existsAfter(/databases/$(database)/documents/clubs/$(c)/members/$(d.memberId))
+          && isRappen(d.amount)
+          && (d.type != 'payment' || (d.amount < 0 && d.method in ['twint', 'cash', 'bank']))
+          && isText(d.note, 200)
+          && d.date is string && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+          && d.createdAt == request.time && d.createdBy == request.auth.uid;
       }
 
-      // ---------- Lager ----------
-      match /lagerbewegungen/{id} {
-        allow read: if siehtAlles(v);
-        allow create: if istAdmin(v)
-          && request.resource.data.typ in ['einkauf', 'korrektur', 'umlagerung', 'inventur', 'anfang']
-          && request.resource.data.menge is int
-          && exists(/databases/$(database)/documents/vereine/$(v)/produkte/$(request.resource.data.produktId))
-          && exists(/databases/$(database)/documents/vereine/$(v)/lagerorte/$(request.resource.data.lagerortId))
-          && request.resource.data.zeit == request.time
-          && request.resource.data.erfasstVon == request.auth.uid;
+      match /stockMovements/{id} {
+        allow read: if seesAll(c);
+        allow create: if isAdmin(c)
+          && request.resource.data.type in ['purchase', 'adjustment', 'transfer', 'stocktake', 'opening']
+          && request.resource.data.quantity is int
+          && exists(/databases/$(database)/documents/clubs/$(c)/products/$(request.resource.data.productId))
+          && exists(/databases/$(database)/documents/clubs/$(c)/storageLocations/$(request.resource.data.storageLocationId))
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.createdBy == request.auth.uid;
         allow update, delete: if false;
       }
 
-      match /einkaeufe/{id} {
-        allow read: if siehtAlles(v);
-        allow create: if istAdmin(v) && istRappen(request.resource.data.total)
-          && request.resource.data.zahlungsart in ['vereinskarte', 'bar', 'privat'];
-        // freigegebene Einkäufe sind gesperrt
-        allow update: if istAdmin(v) && (resource.data.status == 'entwurf'
-          || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['rueckerstattet']));
-        allow delete: if istAdmin(v) && resource.data.status == 'entwurf';
+      match /purchases/{id} {
+        allow read: if seesAll(c);
+        allow create: if isAdmin(c) && isRappen(request.resource.data.total)
+          && request.resource.data.paymentMethod in ['clubCard', 'cash', 'private'];
+        allow update: if isAdmin(c) && (resource.data.status == 'draft'
+          || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reimbursed']));
+        allow delete: if isAdmin(c) && resource.data.status == 'draft';
       }
 
-      // ---------- Kasse ----------
-      match /kassabuch/{id} {
-        allow read: if siehtAlles(v);
-        allow create: if istAdmin(v)
-          && istRappen(request.resource.data.betrag)
-          && request.resource.data.typ in ['einnahme', 'ausgabe', 'bezug', 'einzahlung', 'differenz', 'anfang']
-          && istText(request.resource.data.text, 200)
-          && request.resource.data.zeit == request.time
-          && request.resource.data.erfasstVon == request.auth.uid;
+      match /cashBook/{id} {
+        allow read: if seesAll(c);
+        allow create: if isAdmin(c)
+          && isRappen(request.resource.data.amount)
+          && request.resource.data.type in ['income', 'expense', 'withdrawal', 'deposit', 'difference', 'opening']
+          && isText(request.resource.data.note, 200)
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.createdBy == request.auth.uid;
         allow update, delete: if false;
       }
     }
 
-    // Alles andere ist gesperrt
     match /{document=**} {
       allow read, write: if false;
     }
