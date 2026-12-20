@@ -2,6 +2,9 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import './styles.css';
+import { startUpdateChecks } from './lib/version';
+
+startUpdateChecks();
 
 const root = ReactDOM.createRoot(document.getElementById('root')!);
 

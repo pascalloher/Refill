@@ -7,6 +7,7 @@ import { chf, formatDayTitle, formatTime } from '../lib/format';
 import { balance, timeMs, withRunningBalance } from '../lib/calc';
 import type { Member, PickupLocation, Transaction } from '../lib/types';
 import AppNav from '../components/AppNav';
+import { VersionInfo } from '../components/VersionInfo';
 
 const METHOD: Record<string, string> = { twint: 'TWINT', cash: 'bar', bank: 'Bank' };
 
@@ -94,6 +95,7 @@ export default function Account() {
             </div>
           ))}
         </div>
+        <div style={{ padding: '24px 4px 8px' }}><VersionInfo /></div>
       </div>
       <AppNav />
     </div>

@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import {
   createUserWithEmailAndPassword, sendEmailVerification, sendPasswordResetEmail, signInWithEmailAndPassword
 } from 'firebase/auth';
+import { VersionInfo } from '../components/VersionInfo';
 import { auth } from '../lib/firebase';
 
 type Mode = 'signIn' | 'signUp' | 'reset';
@@ -73,6 +74,7 @@ export default function Login() {
           {mode !== 'reset' && <button type="button" className="btn small" onClick={() => setMode('reset')}>Passwort vergessen</button>}
         </div>
       </form>
+      <div style={{ marginTop: 24, textAlign: 'center' }}><VersionInfo /></div>
     </div>
   );
 }

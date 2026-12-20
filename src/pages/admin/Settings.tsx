@@ -93,17 +93,11 @@ function Locations() {
   const savePickup = (p: PickupLocation) => { const { id, ...r } = p; return setDoc(doc(db, `${d.base}/pickupLocations/${id}`), r).catch((e) => setError(e.message)); };
 
   async function printQr(p: PickupLocation) {
-    const url = `${window.location.origin}/q/${clubId}/${p.id}`;
+    const url = `${window.location.origin}/q/${encodeURIComponent(clubId)}/${encodeURIComponent(p.id)}`;
     const image = await QRCode.toDataURL(url, { width: 600, margin: 1 });
     const w = window.open('', '_blank');
     if (!w) return;
-    w.document.write(`<!doctype html><html lang="de-CH"><head><title>QR ${p.name}</title><style>
-      body{font-family:system-ui,sans-serif;text-align:center;padding:40px}h1{font-size:40px;margin:0 0 8px}
-      .k{display:inline-block;border:3px solid ${club.color};border-radius:32px;padding:32px 40px}img{width:320px;height:320px}
-      p{font-size:20px;margin:8px 0}</style></head><body><div class="k"><h1>${club.shortName} · ${p.name}</h1>
-      <img src="${image}" alt="QR-Code"><p><b>Getränk genommen?</b></p><p>QR-Code scannen und in Refill erfassen.</p></div>
-      <script>setTimeout(()=>print(),300)<\/script></body></html>`);
-    w.document.close();
+    printSign(w, { title: `${club.shortName} · ${p.name}`, color: HEX.test(club.color) ? club.color : '#141414', image });
   }
 
   return (
@@ -161,6 +155,31 @@ function Locations() {
       </section>
     </div>
   );
+}
+
+function printSign(w: Window, sign: { title: string; color: string; image: string }) {
+  const d = w.document;
+  d.title = `QR ${sign.title}`;
+  d.documentElement.lang = 'de-CH';
+  const el = <K extends keyof HTMLElementTagNameMap>(tag: K, css: Partial<CSSStyleDeclaration>, text?: string) => {
+    const node = d.createElement(tag);
+    Object.assign(node.style, css);
+    if (text !== undefined) node.textContent = text;
+    return node;
+  };
+  Object.assign(d.body.style, { fontFamily: 'system-ui, sans-serif', textAlign: 'center', padding: '40px', margin: '0' });
+  const frame = el('div', { display: 'inline-block', border: `3px solid ${sign.color}`, borderRadius: '32px', padding: '32px 40px' });
+  const img = el('img', { width: '320px', height: '320px' });
+  img.alt = 'QR-Code';
+  frame.append(
+    el('h1', { fontSize: '40px', margin: '0 0 8px' }, sign.title),
+    img,
+    el('p', { fontSize: '20px', margin: '8px 0', fontWeight: 'bold' }, 'Getränk genommen?'),
+    el('p', { fontSize: '20px', margin: '8px 0' }, 'QR-Code scannen und in Refill erfassen.')
+  );
+  d.body.replaceChildren(frame);
+  img.onload = () => w.print();
+  img.src = sign.image;
 }
 
 function QrButton({ location, onPrint }: { location: PickupLocation; onPrint: () => void }) {

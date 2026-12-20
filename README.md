@@ -72,13 +72,29 @@ npm run test:rules      # braucht Java (für den Firestore-Emulator)
 
 GitHub Actions führt Typprüfung, Regeltests und Build bei jedem Push aus (`.github/workflows/ci.yml`).
 
+### Updates und Version
+
+Refill ist eine PWA: Die App liegt nach dem ersten Besuch im Cache des Geräts und startet auch ohne Empfang.
+Nach einem Deployment holt sich der Service Worker die neue Version beim nächsten Öffnen, beim Zurückkehren
+in die App und spätestens alle 30 Minuten, und lädt die Seite dann neu. Erfasste, aber noch nicht übertragene
+Buchungen bleiben dabei erhalten (Firestore-Offline-Speicher).
+
+Die laufende Version steht unter «Konto», auf der Anmeldeseite und in der Verwaltung: Versionsnummer, Commit
+und Buildzeitpunkt. Ist auf dem Server schon eine neuere Version (`/version.json`), erscheint der Hinweis
+«Neuere Version» mit «Jetzt laden».
+
+Regeländerungen gelten sofort für alle, auch für Geräte, die noch die alte App im Cache haben.
+Änderungen am Datenmodell deshalb so gestalten, dass die vorherige App-Version noch funktioniert.
+
 ### Automatisch veröffentlichen (optional)
 
 1. In der Google Cloud Console ein Dienstkonto mit den Rollen *Firebase Admin* anlegen und einen JSON-Schlüssel erstellen.
-2. In GitHub unter *Settings → Secrets and variables → Actions*:
-   - Secret `FIREBASE_SERVICE_ACCOUNT` = Inhalt der JSON-Datei
+2. In GitHub unter *Settings → Environments* die Umgebung `production` anlegen, unter *Required reviewers* dich selbst eintragen
+   und unter *Deployment branches* nur `main` erlauben.
+3. In dieser Umgebung das Secret `FIREBASE_SERVICE_ACCOUNT` = Inhalt der JSON-Datei hinterlegen (nicht als Repository-Secret).
+4. Unter *Settings → Secrets and variables → Actions*:
    - Variables `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_MESSAGING_SENDER_ID`, `VITE_FIREBASE_APP_ID`
-3. Jeder Push auf `main` wird dann geprüft und veröffentlicht.
+5. Jeder Push auf `main` wird dann geprüft und nach deiner Freigabe veröffentlicht.
 
 ## Datenmodell
 

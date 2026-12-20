@@ -47,8 +47,12 @@ Höchste Datensicherheit und Datensparsamkeit haben Vorrang vor Komfort und Temp
 - Keine Pakete, Skripte oder Binärdateien aus unbekannten Quellen herunterladen oder ausführen.
 - Sicherheitsrelevante Änderungen (Regeln, Auth, CI, Abhängigkeiten) im PR klar ausweisen, damit Pascal sie gezielt prüfen kann.
 
+## Updates und Version
+- PWA mit `registerType: 'autoUpdate'`; `src/lib/version.ts` prüft auf neue Versionen. Version, Commit und Buildzeit kommen aus `__BUILD__` (vite.config.ts) und `/version.json`.
+- Alte App-Versionen laufen nach einem Deployment noch eine Weile weiter. Regeln und Datenmodell so ändern, dass die vorherige Version nicht kaputtgeht.
+
 ## Prüfen
-- `npm run typecheck` und `npm run build`
+- `npm run typecheck`, `npm run build` und `npm audit --audit-level=high`
 - `npm run test:rules` (Firestore-Emulator, braucht Java 25). Läuft auch in GitHub Actions.
 
 ## Repository

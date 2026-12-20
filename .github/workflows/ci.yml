@@ -5,26 +5,40 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  pruefen:
+  check:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      # Das Repository nutzt SHA-256-Objekte; actions/checkout kommt damit nicht zurecht.
+      # SHA-256-Repository: actions/checkout funktioniert damit nicht
       - name: Code holen
+        env:
+          TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           git init -q --object-format=sha256 .
-          git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}"
-          git fetch -q --depth 1 origin "${{ github.event.pull_request.head.sha || github.sha }}"
+          git remote add origin "https://github.com/${{ github.repository }}"
+          AUTH=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          git -c http.extraheader="AUTHORIZATION: basic $AUTH" fetch -q --depth 1 origin "$SHA"
           git checkout -q FETCH_HEAD
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: 25
-      - run: npm ci
+      - run: npm ci --ignore-scripts
+      - name: Bekannte Schwachstellen
+        run: npm audit --audit-level=high
       - run: npm run typecheck
       - name: Sicherheitsregeln testen
         run: npm run test:rules
@@ -37,30 +51,41 @@ jobs:
           VITE_FIREBASE_STORAGE_BUCKET: refill-bc364.firebasestorage.app
           VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ vars.VITE_FIREBASE_MESSAGING_SENDER_ID }}
           VITE_FIREBASE_APP_ID: ${{ vars.VITE_FIREBASE_APP_ID }}
-      - uses: actions/upload-artifact@v4
+      - name: SBOM (CycloneDX)
+        run: npm sbom --sbom-format cyclonedx --omit dev > sbom.cdx.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist
           path: dist
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom
+          path: sbom.cdx.json
 
-  veroeffentlichen:
-    # Nur auf main und nur, wenn das Geheimnis FIREBASE_SERVICE_ACCOUNT hinterlegt ist
-    needs: pruefen
+  deploy:
+    needs: check
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Secret liegt nur in der Umgebung «production»; dort Freigabe durch Pascal einstellen
+    environment: production
     steps:
-      # Das Repository nutzt SHA-256-Objekte; actions/checkout kommt damit nicht zurecht.
       - name: Code holen
+        env:
+          TOKEN: ${{ github.token }}
         run: |
           git init -q --object-format=sha256 .
-          git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}"
-          git fetch -q --depth 1 origin "${{ github.event.pull_request.head.sha || github.sha }}"
+          git remote add origin "https://github.com/${{ github.repository }}"
+          AUTH=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          git -c http.extraheader="AUTHORIZATION: basic $AUTH" fetch -q --depth 1 origin "${{ github.sha }}"
           git checkout -q FETCH_HEAD
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
-      - uses: actions/download-artifact@v4
+      - run: npm ci --ignore-scripts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: dist
           path: dist
@@ -69,6 +94,8 @@ jobs:
           SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
         run: |
           if [ -z "$SA" ]; then echo "Kein FIREBASE_SERVICE_ACCOUNT hinterlegt – übersprungen."; exit 0; fi
-          echo "$SA" > "$RUNNER_TEMP/sa.json"
+          umask 077
+          printf '%s' "$SA" > "$RUNNER_TEMP/sa.json"
+          trap 'rm -f "$RUNNER_TEMP/sa.json"' EXIT
           export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
-          npx firebase deploy --project refill-bc364 --only hosting,firestore,storage --non-interactive
+          npx --no-install firebase deploy --project refill-bc364 --only hosting,firestore,storage --non-interactive

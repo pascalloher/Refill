@@ -1,12 +1,39 @@
-import { defineConfig } from 'vite';
+import { execSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 
+function git(args: string): string {
+  try { return execSync(`git ${args}`, { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim(); } catch { return ''; }
+}
+
+const build = {
+  version: JSON.parse(readFileSync('package.json', 'utf8')).version as string,
+  commit: git('rev-parse --short=12 HEAD') || 'unknown',
+  commitTime: git('log -1 --format=%cI') || null,
+  dirty: git('status --porcelain') !== '',
+  buildTime: new Date().toISOString()
+};
+
+function versionFile(): Plugin {
+  return {
+    name: 'refill-version-file',
+    apply: 'build',
+    generateBundle() {
+      this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify(build) });
+    }
+  };
+}
+
 export default defineConfig({
+  define: { __BUILD__: JSON.stringify(build) },
   plugins: [
     react(),
+    versionFile(),
     VitePWA({
       registerType: 'autoUpdate',
+      injectRegister: false,
       includeAssets: ['icon.svg'],
       manifest: {
         name: 'Refill',
@@ -25,7 +52,9 @@ export default defineConfig({
       },
       workbox: {
         navigateFallback: '/index.html',
-        globPatterns: ['**/*.{js,css,html,svg,png,woff2}']
+        navigateFallbackDenylist: [/^\/version\.json$/, /^\/__\//],
+        globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
+        cleanupOutdatedCaches: true
       }
     })
   ]

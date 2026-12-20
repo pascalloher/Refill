@@ -1,6 +1,7 @@
 import { NavLink, Navigate, Route, Routes } from 'react-router-dom';
 import { canSeeAdmin, useClub } from '../../lib/session';
 import { Logo } from '../../components/ui';
+import { VersionInfo } from '../../components/VersionInfo';
 import { AdminDataProvider, useAdminData } from './data';
 import Overview from './Overview';
 import Members from './Members';
@@ -63,7 +64,7 @@ export default function AdminLayout() {
             <div className="group">App</div>
             <NavLink to={`/c/${clubId}/capture`}>Zur App</NavLink>
           </nav>
-          <div className="who">{access.email || 'Betreiber'} · {access.role === 'auditor' ? 'Revisor (nur lesen)' : 'Kassier'}</div>
+          <div className="who">{access.email || 'Betreiber'} · {access.role === 'auditor' ? 'Revisor (nur lesen)' : 'Kassier'}<div style={{ marginTop: 10 }}><VersionInfo dark /></div></div>
         </aside>
         <Content />
       </div>
