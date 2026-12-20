@@ -1,0 +1,36 @@
+rules_version = '2';
+
+// Belege und Logos liegen unter vereine/{verein}/...
+// Zugriff wird über das Zugangsdokument in Firestore geprüft (Rolle im Verein).
+service firebase.storage {
+  match /b/{bucket}/o {
+    function zugang(v) {
+      return firestore.get(/databases/(default)/documents/vereine/$(v)/zugang/$(request.auth.token.email.lower())).data;
+    }
+    function hatZugang(v) {
+      return request.auth != null && request.auth.token.email_verified == true
+        && firestore.exists(/databases/(default)/documents/vereine/$(v)/zugang/$(request.auth.token.email.lower()));
+    }
+    function istBetreiber() {
+      return request.auth != null && firestore.exists(/databases/(default)/documents/betreiber/$(request.auth.uid));
+    }
+    function istKassier(v) { return (hatZugang(v) && zugang(v).rolle == 'kassier') || istBetreiber(); }
+    function siehtAlles(v) { return (hatZugang(v) && zugang(v).rolle in ['kassier', 'revisor']) || istBetreiber(); }
+    function bildOderPdf() {
+      return request.resource.contentType.matches('image/.*') || request.resource.contentType == 'application/pdf';
+    }
+
+    match /vereine/{v}/logo/{datei} {
+      allow read: if hatZugang(v) || istBetreiber();
+      allow write: if istKassier(v) && request.resource.size < 2 * 1024 * 1024 && request.resource.contentType.matches('image/.*');
+    }
+    match /vereine/{v}/belege/{datei} {
+      allow read: if siehtAlles(v);
+      allow create: if istKassier(v) && request.resource.size < 10 * 1024 * 1024 && bildOderPdf();
+      allow update, delete: if false;
+    }
+    match /{alles=**} {
+      allow read, write: if false;
+    }
+  }
+}
