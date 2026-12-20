@@ -86,15 +86,46 @@ und Buildzeitpunkt. Ist auf dem Server schon eine neuere Version (`/version.json
 Regeländerungen gelten sofort für alle, auch für Geräte, die noch die alte App im Cache haben.
 Änderungen am Datenmodell deshalb so gestalten, dass die vorherige App-Version noch funktioniert.
 
-### Automatisch veröffentlichen (optional)
+## Release-Prozess (CI/CD)
 
-1. In der Google Cloud Console ein Dienstkonto mit den Rollen *Firebase Admin* anlegen und einen JSON-Schlüssel erstellen.
-2. In GitHub unter *Settings → Environments* die Umgebung `production` anlegen, unter *Required reviewers* dich selbst eintragen
-   und unter *Deployment branches* nur `main` erlauben.
-3. In dieser Umgebung das Secret `FIREBASE_SERVICE_ACCOUNT` = Inhalt der JSON-Datei hinterlegen (nicht als Repository-Secret).
-4. Unter *Settings → Secrets and variables → Actions*:
-   - Variables `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_MESSAGING_SENDER_ID`, `VITE_FIREBASE_APP_ID`
-5. Jeder Push auf `main` wird dann geprüft und nach deiner Freigabe veröffentlicht.
+Jede Änderung läuft über einen Pull Request. Der Merge auf `main` ist die einzige Freigabe, danach geht alles automatisch.
+
+| Ereignis | Ablauf |
+|---|---|
+| Pull Request | Schwachstellen, Typen, Regeltests, Build → Vorschau auf `refill-bc364--pr-<nr>-….web.app` (7 Tage), Link als Kommentar im PR |
+| Merge auf `main` | erneut prüfen → Version `JJJJ.MM.TT-n` → Regeln, Indizes und App veröffentlichen → GitHub-Release mit Änderungen und SBOM |
+
+GitHub meldet sich bei Google über Workload Identity Federation an: kein gespeicherter Schlüssel. Das Deployment-Konto
+darf nur in der GitHub-Umgebung `production` (nur `main`) verwendet werden, das Vorschau-Konto nur in `preview`.
+Keines der beiden kann Daten lesen.
+
+### Einmalig einrichten
+
+1. **Workload Identity:** In der [Google Cloud Shell](https://shell.cloud.google.com) das Repository holen und
+   `bash scripts/setup-cd.sh` ausführen. Das Skript gibt drei Werte aus.
+2. **GitHub → Settings → Environments:**
+   - `production` anlegen, *Deployment branches and tags* → *Selected branches* → nur `main`.
+   - `preview` anlegen (ohne Einschränkung).
+3. **GitHub → Settings → Secrets and variables → Actions → Variables:**
+   `GCP_WIF_PROVIDER`, `GCP_DEPLOY_SA`, `GCP_PREVIEW_SA` (aus Schritt 1) sowie
+   `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_MESSAGING_SENDER_ID`, `VITE_FIREBASE_APP_ID` (öffentliche Web-Konfiguration).
+4. **GitHub → Settings → Rules → Rulesets → New branch ruleset** für `main`, *Enforcement: Active*:
+   *Restrict deletions*, *Block force pushes*, *Require a pull request before merging* (1 Approval,
+   *Dismiss stale approvals*), *Require status checks to pass* → `check`, *Require linear history*.
+   Keine Bypass-Liste ausser dir selbst für Notfälle.
+
+Solange die Variablen fehlen, wird nur geprüft und nichts veröffentlicht.
+
+### Testverein für Vorschauen
+
+Vorschauen laufen gegen die echte Datenbank. Die Sicherheitsregeln trennen die Vereine, deshalb wird in einem eigenen
+Testverein (z. B. `test`) mit erfundenen Daten getestet:
+
+- Testkonten mit eigener E-Mail-Adresse (z. B. `pascal+test@…`), die **nur** im Testverein Zugang haben.
+- In einer Vorschau nie mit dem Betreiber- oder einem echten Kassier-Konto anmelden. Die Vorschau ist eine eigene
+  Adresse mit eigener Anmeldung; die gelbe Leiste oben zeigt, dass es eine Vorschau ist.
+- Änderungen an den Sicherheitsregeln lassen sich in Vorschauen nicht testen (die Regeln gelten projektweit).
+  Sie werden in der CI mit dem Emulator getestet und erst mit dem Merge veröffentlicht.
 
 ## Datenmodell
 

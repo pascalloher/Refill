@@ -2,7 +2,7 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import './styles.css';
-import { startUpdateChecks } from './lib/version';
+import { build, startUpdateChecks } from './lib/version';
 
 startUpdateChecks();
 
@@ -19,6 +19,11 @@ if (!import.meta.env.VITE_FIREBASE_API_KEY) {
   Promise.all([import('./App'), import('./lib/session')]).then(([{ default: App }, { SessionProvider }]) => {
     root.render(
       <React.StrictMode>
+        {build.channel === 'preview' && (
+          <div role="status" style={{ background: '#FFE9A8', color: '#5A3608', padding: '6px 12px', fontSize: 13, textAlign: 'center' }}>
+            Vorschau {build.version} – nur mit einem Testkonto und im Testverein verwenden
+          </div>
+        )}
         <SessionProvider>
           <BrowserRouter>
             <App />

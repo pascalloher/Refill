@@ -9,7 +9,8 @@ function git(args: string): string {
 }
 
 const build = {
-  version: JSON.parse(readFileSync('package.json', 'utf8')).version as string,
+  version: process.env.APP_VERSION || `${JSON.parse(readFileSync('package.json', 'utf8')).version}-dev`,
+  channel: process.env.APP_CHANNEL || 'local',
   commit: git('rev-parse --short=12 HEAD') || 'unknown',
   commitTime: git('log -1 --format=%cI') || null,
   dirty: git('status --porcelain') !== '',

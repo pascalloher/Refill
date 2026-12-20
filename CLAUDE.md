@@ -55,6 +55,12 @@ Höchste Datensicherheit und Datensparsamkeit haben Vorrang vor Komfort und Temp
 - `npm run typecheck`, `npm run build` und `npm audit --audit-level=high`
 - `npm run test:rules` (Firestore-Emulator, braucht Java 25). Läuft auch in GitHub Actions.
 
+## Arbeitsweise und Releases
+- Nie direkt auf `main` pushen. Jede Änderung auf einem eigenen Branch mit Pull Request; gemergt wird nur von Pascal.
+- Jeder Merge auf `main` wird automatisch veröffentlicht (Version `JJJJ.MM.TT-n`, GitHub-Release mit SBOM). `main` muss deshalb immer releasefähig sein.
+- Workflows, `scripts/setup-cd.sh`, IAM-Rollen und `firebase.json` sind sicherheitskritisch: Änderungen daran im PR eigens ausweisen.
+- Vorschauen laufen gegen die Produktionsdatenbank: nur im Testverein mit Testkonten testen, nie Produktionsdaten verwenden.
+
 ## Repository
 - Das Repository verwendet das Objektformat SHA-256. `actions/checkout` funktioniert damit nicht; die CI checkt manuell mit `git init --object-format=sha256` aus.
-- Deployment (`npm run deploy`) macht Pascal selbst oder die CI mit seinem Service-Account-Secret.
+- Deployment läuft über die CI mit Workload Identity Federation (keine Schlüssel). Manuell nur im Notfall durch Pascal.

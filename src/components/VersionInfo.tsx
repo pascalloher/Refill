@@ -17,7 +17,7 @@ export function VersionInfo({ dark }: { dark?: boolean }) {
   return (
     <div className="text-small muted" style={{ color, lineHeight: 1.5 }}>
       <div title={`Commit ${build.commit}${build.commitTime ? ` vom ${formatBuildTime(build.commitTime)}` : ''}`}>
-        Version {build.version} · {build.commit.slice(0, 7)}{build.dirty ? ' (lokal geändert)' : ''}
+        Version {build.version}{build.channel !== 'production' ? ` (${build.channel === 'preview' ? 'Vorschau' : 'lokal'})` : ''} · {build.commit.slice(0, 7)}{build.dirty ? ' (lokal geändert)' : ''}
       </div>
       <div>Gebaut {formatBuildTime(build.buildTime)}</div>
       {outdated && (
