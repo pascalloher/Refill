@@ -9,7 +9,13 @@ jobs:
   pruefen:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      # Das Repository nutzt SHA-256-Objekte; actions/checkout kommt damit nicht zurecht.
+      - name: Code holen
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}"
+          git fetch -q --depth 1 origin "${{ github.event.pull_request.head.sha || github.sha }}"
+          git checkout -q FETCH_HEAD
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -42,7 +48,13 @@ jobs:
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      # Das Repository nutzt SHA-256-Objekte; actions/checkout kommt damit nicht zurecht.
+      - name: Code holen
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}"
+          git fetch -q --depth 1 origin "${{ github.event.pull_request.head.sha || github.sha }}"
+          git checkout -q FETCH_HEAD
       - uses: actions/setup-node@v4
         with:
           node-version: 22
