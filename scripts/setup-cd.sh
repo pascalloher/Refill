@@ -38,11 +38,22 @@ create_sa refill-preview "Refill Vorschau (Pull Requests)"
 DEPLOY_SA="refill-deploy@$PROJECT.iam.gserviceaccount.com"
 PREVIEW_SA="refill-preview@$PROJECT.iam.gserviceaccount.com"
 
-# Nur Jobs in der GitHub-Umgebung «production» bzw. «preview» dieses Repositorys
-gcloud iam service-accounts add-iam-policy-binding "$DEPLOY_SA" --role=roles/iam.workloadIdentityUser \
-  --member="principal://iam.googleapis.com/$POOL_PATH/subject/repo:$REPO:environment:production" >/dev/null
-gcloud iam service-accounts add-iam-policy-binding "$PREVIEW_SA" --role=roles/iam.workloadIdentityUser \
-  --member="principal://iam.googleapis.com/$POOL_PATH/subject/repo:$REPO:environment:preview" >/dev/null
+# Nur Jobs in der GitHub-Umgebung «production» bzw. «preview»; der Pool lässt ohnehin nur dieses Repository zu
+# (über die Repository-ID, unabhängig vom Namen)
+bind() {
+  gcloud iam service-accounts add-iam-policy-binding "$1" --role=roles/iam.workloadIdentityUser \
+    --member="principalSet://iam.googleapis.com/$POOL_PATH/attribute.environment/$2" >/dev/null
+}
+bind "$DEPLOY_SA" production
+bind "$PREVIEW_SA" preview
+
+# Frühere Bindungen über den Repository-Namen entfernen
+for NAME in pascalloher/refill pascalloher/Refill; do
+  gcloud iam service-accounts remove-iam-policy-binding "$DEPLOY_SA" --role=roles/iam.workloadIdentityUser \
+    --member="principal://iam.googleapis.com/$POOL_PATH/subject/repo:$NAME:environment:production" >/dev/null 2>&1 || true
+  gcloud iam service-accounts remove-iam-policy-binding "$PREVIEW_SA" --role=roles/iam.workloadIdentityUser \
+    --member="principal://iam.googleapis.com/$POOL_PATH/subject/repo:$NAME:environment:preview" >/dev/null 2>&1 || true
+done
 
 # Deployment darf Regeln, Indizes und Hosting veröffentlichen, aber keine Daten lesen
 for ROLE in roles/firebasehosting.admin roles/firebaserules.admin roles/datastore.indexAdmin roles/serviceusage.serviceUsageConsumer; do

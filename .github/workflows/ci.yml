@@ -101,12 +101,16 @@ jobs:
         with:
           name: dist-preview
           path: dist
-      - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+      - id: auth
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
         with:
           workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
           service_account: ${{ vars.GCP_PREVIEW_SA }}
+          token_format: access_token
+          access_token_lifetime: 900s
       - name: Vorschau veröffentlichen
         env:
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ steps.auth.outputs.credentials_file_path }}
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
         run: |
@@ -157,13 +161,18 @@ jobs:
         run: npm run build
       - name: SBOM (CycloneDX)
         run: npm sbom --sbom-format cyclonedx --omit dev > "sbom-${{ steps.version.outputs.version }}.cdx.json"
-      - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+      - id: auth
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
         if: vars.GCP_WIF_PROVIDER != ''
         with:
           workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
           service_account: ${{ vars.GCP_DEPLOY_SA }}
+          token_format: access_token
+          access_token_lifetime: 900s
       - name: Auf Firebase veröffentlichen (Regeln, Indizes, Hosting)
         if: vars.GCP_WIF_PROVIDER != ''
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ steps.auth.outputs.credentials_file_path }}
         run: npx --no-install firebase deploy --project refill-bc364 --only firestore,storage,hosting --non-interactive
       - name: Release anlegen
         if: vars.GCP_WIF_PROVIDER != ''
