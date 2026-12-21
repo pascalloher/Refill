@@ -8,13 +8,14 @@ on:
 permissions:
   contents: read
 
+# Öffentliche Web-Konfiguration von Firebase (kein Geheimnis; Schutz über Regeln und API-Key-Beschränkung)
 env:
-  VITE_FIREBASE_API_KEY: ${{ vars.VITE_FIREBASE_API_KEY }}
+  VITE_FIREBASE_API_KEY: AIzaSyDzG85qiICn_Mt0DvCVbn253sFLGLBfuF8
   VITE_FIREBASE_AUTH_DOMAIN: refill-bc364.firebaseapp.com
   VITE_FIREBASE_PROJECT_ID: refill-bc364
   VITE_FIREBASE_STORAGE_BUCKET: refill-bc364.firebasestorage.app
-  VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ vars.VITE_FIREBASE_MESSAGING_SENDER_ID }}
-  VITE_FIREBASE_APP_ID: ${{ vars.VITE_FIREBASE_APP_ID }}
+  VITE_FIREBASE_MESSAGING_SENDER_ID: "1068252686146"
+  VITE_FIREBASE_APP_ID: 1:1068252686146:web:bc0cee9237a382ad684adb
 
 jobs:
   check:

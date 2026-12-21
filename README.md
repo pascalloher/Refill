@@ -18,7 +18,12 @@ Projekt `refill-bc364`:
 2. **Firestore** erstellen, Standort `europe-west6` (Zürich), Produktionsmodus.
 3. **Authentication → Anmeldemethode → E-Mail/Passwort** aktivieren. Unter *Vorlagen* die Sprache der E-Mails auf Deutsch stellen.
 4. **Storage** aktivieren (gleicher Standort).
-5. **Web-App registrieren** (Projekteinstellungen → Deine Apps) und die Werte in `.env` eintragen (siehe `.env.example`).
+5. **Web-App registrieren** (Projekteinstellungen → Deine Apps). Die öffentlichen Werte stehen bereits in `.env.example` und im Workflow; lokal `cp .env.example .env`.
+   **API-Schlüssel beschränken:** Google Cloud Console → APIs & Dienste → Anmeldedaten → «Browser key (auto created by Firebase)»:
+   - *Anwendungseinschränkungen* → Websites: `https://refill-bc364.web.app/*`, `https://refill-bc364.firebaseapp.com/*`,
+     `https://refill-bc364--*.web.app/*` (Vorschauen), `http://localhost:5173/*` (lokal), später die eigene Domain.
+   - *API-Einschränkungen* → nur: Identity Toolkit API, Token Service API, Cloud Firestore API,
+     Cloud Storage for Firebase API, Firebase Installations API.
 6. **Authentication → Einstellungen → Autorisierte Domains:** die spätere eigene Domain ergänzen, falls ihr eine verwendet.
 
 ### 2. Lokal starten
@@ -107,8 +112,8 @@ Keines der beiden kann Daten lesen.
    - `production` anlegen, *Deployment branches and tags* → *Selected branches* → nur `main`.
    - `preview` anlegen (ohne Einschränkung).
 3. **GitHub → Settings → Secrets and variables → Actions → Variables:**
-   `GCP_WIF_PROVIDER`, `GCP_DEPLOY_SA`, `GCP_PREVIEW_SA` (aus Schritt 1) sowie
-   `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_MESSAGING_SENDER_ID`, `VITE_FIREBASE_APP_ID` (öffentliche Web-Konfiguration).
+   `GCP_WIF_PROVIDER`, `GCP_DEPLOY_SA`, `GCP_PREVIEW_SA` (aus Schritt 1). Die öffentliche Web-Konfiguration
+   von Firebase steht direkt im Workflow und in `.env.example`.
 4. **GitHub → Settings → Rules → Rulesets → New branch ruleset** für `main`, *Enforcement: Active*:
    *Restrict deletions*, *Block force pushes*, *Require a pull request before merging* (1 Approval,
    *Dismiss stale approvals*), *Require status checks to pass* → `check`, *Require linear history*.
