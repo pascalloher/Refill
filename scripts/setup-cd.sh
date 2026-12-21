@@ -56,7 +56,7 @@ for NAME in pascalloher/refill pascalloher/Refill; do
 done
 
 # Deployment darf Regeln, Indizes und Hosting veröffentlichen, aber keine Daten lesen
-for ROLE in roles/firebasehosting.admin roles/firebaserules.admin roles/datastore.indexAdmin roles/serviceusage.serviceUsageConsumer; do
+for ROLE in roles/firebasehosting.admin roles/firebaserules.admin roles/datastore.indexAdmin roles/firebasestorage.viewer roles/serviceusage.serviceUsageConsumer; do
   gcloud projects add-iam-policy-binding "$PROJECT" --member="serviceAccount:$DEPLOY_SA" --role="$ROLE" --condition=None >/dev/null
 done
 for ROLE in roles/firebasehosting.admin roles/serviceusage.serviceUsageConsumer; do

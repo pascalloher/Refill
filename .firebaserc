@@ -1,5 +1,21 @@
 {
   "projects": {
     "default": "refill-bc364"
+  },
+  "targets": {
+    "refill-bc364": {
+      "storage": {
+        "main": [
+          "refill-bc364.firebasestorage.app"
+        ]
+      }
+    },
+    "demo-refill": {
+      "storage": {
+        "main": [
+          "demo-refill.appspot.com"
+        ]
+      }
+    }
   }
 }
