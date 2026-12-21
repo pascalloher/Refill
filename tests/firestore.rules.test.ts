@@ -248,8 +248,8 @@ describe('Uploads und Tageskontingent', () => {
   }
   const seedQuota = (bytes: number, count: number) => env.withSecurityRulesDisabled((ctx) =>
     setDoc(doc(ctx.firestore(), `${C}/uploadQuota/${today()}`), { bytes, count, lastUploadId: 'zzzzzzzzzzzzzzzzzzzz' }));
-  const seedUpload = (size: number, kind = 'receipt', n: User = 'kurt') => env.withSecurityRulesDisabled((ctx) =>
-    setDoc(doc(ctx.firestore(), `${C}/uploads/${ID}`), { ...upload(n, size, { kind }), createdAt: Timestamp.now() }));
+  const seedUpload = (size: number, kind = 'receipt', n: User = 'kurt', id = ID) => env.withSecurityRulesDisabled((ctx) =>
+    setDoc(doc(ctx.firestore(), `${C}/uploads/${id}`), { ...upload(n, size, { kind }), createdAt: Timestamp.now() }));
   const put = (n: User, path: string, size: number, contentType = 'image/jpeg') =>
     env.authenticatedContext(users[n].uid, { email: users[n].email, email_verified: true })
       .storage().ref(path).put(new Uint8Array(size), { contentType }).then((s) => s);
@@ -307,9 +307,10 @@ describe('Uploads und Tageskontingent', () => {
     await assertFails(put('kurt', `${C}/receipts/${ID}`, 1000, 'text/html'));
   });
   it('Beleg überschreiben scheitert', async () => {
-    await seedUpload(1000);
-    await assertSucceeds(put('kurt', `${C}/receipts/${ID}`, 1000));
-    await assertFails(put('kurt', `${C}/receipts/${ID}`, 1000));
+    const id = 'overwrite0123456789a';
+    await seedUpload(1000, 'receipt', 'kurt', id);
+    await assertSucceeds(put('kurt', `${C}/receipts/${id}`, 1000));
+    await assertFails(put('kurt', `${C}/receipts/${id}`, 1000));
   });
   it('Mitglied kann keinen Beleg hochladen', async () => {
     await seedUpload(1000, 'receipt', 'anna');

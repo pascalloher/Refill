@@ -4,7 +4,7 @@
 set -euo pipefail
 
 PROJECT=refill-bc364
-REPO=pascalloher/refill
+REPO=pascalloher/Refill
 REPO_ID=1504145785
 OWNER_ID=11156078
 POOL=github
