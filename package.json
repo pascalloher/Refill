@@ -16,7 +16,7 @@
   },
   "dependencies": {
     "qrcode": "^1.5.4",
-    "react": "^18.3.1",
+    "react": "^19.3.1",
     "react-dom": "^18.3.1",
     "react-router-dom": "^7.18.8",
     "read-excel-file": "^9.3.30",
@@ -25,7 +25,7 @@
   "devDependencies": {
     "@firebase/rules-unit-testing": "^6.0.0",
     "@types/qrcode": "^1.5.6",
-    "@types/react": "^18.3.33",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^18.3.7",
     "@vitejs/plugin-react": "^6.3.1",
     "firebase": "^13.5.1",
