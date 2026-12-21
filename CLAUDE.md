@@ -5,7 +5,7 @@
 - Alle Dateien und Ordner mit englischen Namen.
 - Kommentare nur sehr spärlich oder gar keine. Wenn doch, dann auf Deutsch.
 - Benutzeroberfläche vorerst auf Deutsch (Schweizer Schreibweise, «ss» statt «ß»). Texte stehen direkt in den Komponenten.
-- README und Commit-Nachrichten auf Deutsch.
+- README und Commit-Nachrichten auf Deutsch. Keine «Co-Authored-By»- oder ähnlichen KI-Hinweise in Commits und PRs.
 
 ## Projekt
 - React 18, TypeScript, Vite, PWA; Firebase Auth (E-Mail/Passwort, bestätigte E-Mail Pflicht), Firestore mit Offline-Cache, Storage, Hosting.
