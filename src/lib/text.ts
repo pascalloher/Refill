@@ -23,8 +23,3 @@ export function fold(value: string): string {
 const collator = new Intl.Collator('de-CH', { sensitivity: 'base', numeric: true });
 export const compareText = (a: string, b: string) => collator.compare(a, b);
 export const sameText = (a: string, b: string) => collator.compare(cleanText(a), cleanText(b)) === 0;
-
-export function safeFileName(name: string): string {
-  const cleaned = name.normalize('NFC').replace(/[^\p{L}\p{N}._-]+/gu, '_').replace(/^\.+/, '').slice(-100);
-  return cleaned || 'datei';
-}

@@ -1,10 +1,10 @@
-// Tests der Firestore-Regeln gegen den Emulator: npm run test:rules
+// Tests der Firestore- und Storage-Regeln gegen den Emulator: npm run test:rules
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
 import {
   assertFails, assertSucceeds, initializeTestEnvironment, type RulesTestEnvironment
 } from '@firebase/rules-unit-testing';
-import { doc, getDoc, getDocs, collection, query, where, serverTimestamp, setDoc, Timestamp, updateDoc, deleteDoc } from 'firebase/firestore';
+import { doc, getDoc, getDocs, collection, query, where, serverTimestamp, setDoc, Timestamp, updateDoc, deleteDoc, writeBatch } from 'firebase/firestore';
 
 let env: RulesTestEnvironment;
 const C = 'clubs/mfgo';
@@ -32,13 +32,15 @@ function consumption(n: User, extra: Record<string, unknown> = {}) {
 beforeAll(async () => {
   env = await initializeTestEnvironment({
     projectId: 'demo-refill',
-    firestore: { rules: readFileSync('firestore.rules', 'utf8'), host: '127.0.0.1', port: 8080 }
+    firestore: { rules: readFileSync('firestore.rules', 'utf8'), host: '127.0.0.1', port: 8080 },
+    storage: { rules: readFileSync('storage.rules', 'utf8'), host: '127.0.0.1', port: 9199 }
   });
 });
 afterAll(async () => { await env?.cleanup(); });
 
 beforeEach(async () => {
   await env.clearFirestore();
+  await env.clearStorage();
   await env.withSecurityRulesDisabled(async (ctx) => {
     const f = ctx.firestore();
     await setDoc(doc(f, C), { name: 'Modellfluggruppe Oberriet', shortName: 'MFGO', color: '#E30613' });
@@ -225,5 +227,92 @@ describe('UTF-8', () => {
   it('Längenbegrenzung zählt Zeichen, nicht Bytes', async () => {
     await assertSucceeds(setDoc(doc(db('kurt'), `${C}/members/lang`), member('ü'.repeat(80), 'ä')));
     await assertFails(setDoc(doc(db('kurt'), `${C}/members/zulang`), member('ü'.repeat(81), 'ä')));
+  });
+});
+
+describe('Uploads und Tageskontingent', () => {
+  const MB = 1024 * 1024;
+  const ID = 'abcdefghij0123456789';
+  const today = () => String(Math.floor(Date.now() / 86400000));
+  const upload = (n: User, size: number, extra: Record<string, unknown> = {}) => ({
+    kind: 'receipt', size, contentType: 'image/jpeg', day: today(), createdAt: serverTimestamp(), createdBy: users[n].uid, ...extra
+  });
+  function announce(n: User, size: number, opts: { before?: { bytes: number; count: number }; id?: string; extra?: Record<string, unknown>; quota?: Record<string, unknown> } = {}) {
+    const f = db(n);
+    const id = opts.id ?? ID;
+    const before = opts.before ?? { bytes: 0, count: 0 };
+    const batch = writeBatch(f);
+    batch.set(doc(f, `${C}/uploadQuota/${today()}`), { bytes: before.bytes + size, count: before.count + 1, lastUploadId: id, ...opts.quota });
+    batch.set(doc(f, `${C}/uploads/${id}`), upload(n, size, opts.extra));
+    return batch.commit();
+  }
+  const seedQuota = (bytes: number, count: number) => env.withSecurityRulesDisabled((ctx) =>
+    setDoc(doc(ctx.firestore(), `${C}/uploadQuota/${today()}`), { bytes, count, lastUploadId: 'zzzzzzzzzzzzzzzzzzzz' }));
+  const seedUpload = (size: number, kind = 'receipt', n: User = 'kurt') => env.withSecurityRulesDisabled((ctx) =>
+    setDoc(doc(ctx.firestore(), `${C}/uploads/${ID}`), { ...upload(n, size, { kind }), createdAt: Timestamp.now() }));
+  const put = (n: User, path: string, size: number, contentType = 'image/jpeg') =>
+    env.authenticatedContext(users[n].uid, { email: users[n].email, email_verified: true })
+      .storage().ref(path).put(new Uint8Array(size), { contentType }).then((s) => s);
+
+  it('Kassier meldet einen Beleg an', async () => {
+    await assertSucceeds(announce('kurt', 2 * MB));
+  });
+  it('Mitglied kann keine Datei anmelden', async () => {
+    await assertFails(announce('anna', 1000));
+  });
+  it('Anmeldung ohne Kontingent scheitert', async () => {
+    await assertFails(setDoc(doc(db('kurt'), `${C}/uploads/${ID}`), upload('kurt', 1000)));
+  });
+  it('Kontingent mit falscher Grösse scheitert', async () => {
+    await assertFails(announce('kurt', 1000, { quota: { bytes: 10 } }));
+  });
+  it('Beleg über 10 MB scheitert', async () => {
+    await assertFails(announce('kurt', 10 * MB + 1));
+  });
+  it('Logo über 2 MB scheitert', async () => {
+    await assertFails(announce('kurt', 2 * MB + 1, { extra: { kind: 'logo', contentType: 'image/png' } }));
+  });
+  it('SVG wird abgelehnt', async () => {
+    await assertFails(announce('kurt', 1000, { extra: { kind: 'logo', contentType: 'image/svg+xml' } }));
+  });
+  it('Tageslimit 50 MB', async () => {
+    await seedQuota(49 * MB, 5);
+    await assertSucceeds(announce('kurt', MB, { before: { bytes: 49 * MB, count: 5 } }));
+    await assertFails(announce('kurt', 1, { before: { bytes: 50 * MB, count: 6 }, id: 'bbbbbbbbbbbbbbbbbbbb' }));
+  });
+  it('Tageslimit 30 Dateien', async () => {
+    await seedQuota(1000, 30);
+    await assertFails(announce('kurt', 1000, { before: { bytes: 1000, count: 30 } }));
+  });
+  it('anderer Tag wird abgelehnt', async () => {
+    await assertFails(announce('kurt', 1000, { extra: { day: '1' } }));
+  });
+  it('Kontingent lässt sich nicht zurücksetzen', async () => {
+    await seedQuota(40 * MB, 20);
+    await assertFails(setDoc(doc(db('kurt'), `${C}/uploadQuota/${today()}`), { bytes: 0, count: 0, lastUploadId: 'cccccccccccccccccccc' }));
+  });
+  it('angemeldeten Beleg hochladen', async () => {
+    await seedUpload(1000);
+    await assertSucceeds(put('kurt', `${C}/receipts/${ID}`, 1000));
+  });
+  it('nicht angemeldete Datei scheitert', async () => {
+    await assertFails(put('kurt', `${C}/receipts/${ID}`, 1000));
+  });
+  it('andere Grösse als angemeldet scheitert', async () => {
+    await seedUpload(1000);
+    await assertFails(put('kurt', `${C}/receipts/${ID}`, 5000));
+  });
+  it('anderer Typ als angemeldet scheitert', async () => {
+    await seedUpload(1000);
+    await assertFails(put('kurt', `${C}/receipts/${ID}`, 1000, 'text/html'));
+  });
+  it('Beleg überschreiben scheitert', async () => {
+    await seedUpload(1000);
+    await assertSucceeds(put('kurt', `${C}/receipts/${ID}`, 1000));
+    await assertFails(put('kurt', `${C}/receipts/${ID}`, 1000));
+  });
+  it('Mitglied kann keinen Beleg hochladen', async () => {
+    await seedUpload(1000, 'receipt', 'anna');
+    await assertFails(put('anna', `${C}/receipts/${ID}`, 1000));
   });
 });

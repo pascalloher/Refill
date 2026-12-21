@@ -52,6 +52,12 @@ for ROLE in roles/firebasehosting.admin roles/serviceusage.serviceUsageConsumer;
   gcloud projects add-iam-policy-binding "$PROJECT" --member="serviceAccount:$PREVIEW_SA" --role="$ROLE" --condition=None >/dev/null
 done
 
+# Storage-Regeln lesen Firestore (Rollen, Upload-Kontingent): Rolle für den Storage-Dienstagenten
+STORAGE_AGENT="service-$NUMBER@gcp-sa-firebasestorage.iam.gserviceaccount.com"
+gcloud projects add-iam-policy-binding "$PROJECT" --member="serviceAccount:$STORAGE_AGENT" \
+  --role=roles/firebaserules.firestoreServiceAgent --condition=None >/dev/null \
+  || echo "Hinweis: Storage zuerst in der Firebase-Konsole einrichten und das Skript dann nochmals ausführen."
+
 echo
 echo "In GitHub unter Settings → Secrets and variables → Actions → Variables eintragen:"
 echo "  GCP_WIF_PROVIDER = $POOL_PATH/providers/$PROVIDER"

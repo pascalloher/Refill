@@ -1,14 +1,15 @@
 import { useEffect, useState } from 'react';
 import { collection, deleteDoc, doc, setDoc, writeBatch } from 'firebase/firestore';
-import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
+import { getDownloadURL, ref } from 'firebase/storage';
 import { db, storage } from '../../lib/firebase';
-import { useClub } from '../../lib/session';
+import { useClub, useSession } from '../../lib/session';
+import { uploadFile, UploadError } from '../../lib/upload';
 import { chf, isoToCh, todayIso, toRappen } from '../../lib/format';
 import { addCashEntry, addStockMovement } from '../../lib/actions';
 import type { Purchase, PurchaseItem } from '../../lib/types';
 import { Dialog, Table } from '../../components/ui';
 import { useAdminData } from './data';
-import { cleanText, safeFileName } from '../../lib/text';
+import { cleanText } from '../../lib/text';
 
 const PAYMENT: [Purchase['paymentMethod'], string][] = [
   ['clubCard', 'Vereinskarte (Konto)'], ['cash', 'Bar aus der Kasse'], ['private', 'Privat bezahlt, Rückerstattung aus der Kasse']
@@ -73,6 +74,8 @@ function PurchaseDialog({ initial, onClose }: { initial: Purchase; onClose: () =
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [receiptUrl, setReceiptUrl] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const { user } = useSession();
   const locked = p.status !== 'draft' || !d.canEdit;
   const locations = d.storageLocations.filter((l) => l.active);
   const total = p.items.reduce((a, i) => a + i.amount, 0);
@@ -90,9 +93,10 @@ function PurchaseDialog({ initial, onClose }: { initial: Purchase; onClose: () =
   const removeItem = (i: number) => { setP({ ...p, items: p.items.filter((_, j) => j !== i) }); setAmounts(amounts.filter((_, j) => j !== i)); };
 
   async function upload(file: File) {
-    const path = `clubs/${clubId}/receipts/${p.id}-${Date.now()}-${safeFileName(file.name)}`;
-    try { await uploadBytes(ref(storage, path), file); setP({ ...p, receiptPath: path }); }
-    catch (e) { setError(`Beleg konnte nicht hochgeladen werden: ${(e as Error).message}`); }
+    setError(''); setUploading(true);
+    try { const path = await uploadFile(clubId, 'receipt', file, user!.uid); setP({ ...p, receiptPath: path }); }
+    catch (e) { setError(e instanceof UploadError ? e.message : `Beleg konnte nicht hochgeladen werden: ${(e as Error).message}`); }
+    finally { setUploading(false); }
   }
 
   async function save(post: boolean) {
@@ -138,7 +142,7 @@ function PurchaseDialog({ initial, onClose }: { initial: Purchase; onClose: () =
       {p.paymentMethod === 'private' && <label className="field">Bezahlt von<input disabled={locked} value={p.paidBy} onChange={(e) => setP({ ...p, paidBy: e.target.value })} /></label>}
       <div className="row">
         {receiptUrl && <a href={receiptUrl} target="_blank" rel="noreferrer">Beleg ansehen</a>}
-        {!locked && <label className="btn small">Belegfoto hochladen<input type="file" accept="image/*,application/pdf" hidden onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} /></label>}
+        {!locked && <label className="btn small">{uploading ? 'Wird hochgeladen …' : 'Belegfoto hochladen'}<input type="file" accept="image/*,application/pdf" disabled={uploading} hidden onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} /></label>}
       </div>
       <h2>Positionen</h2>
       {p.items.map((item, i) => (

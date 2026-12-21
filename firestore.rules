@@ -44,7 +44,7 @@ service cloud.firestore {
           && (!('debtLimit' in d) || isRappen(d.debtLimit))
           && (!('undoMinutes' in d) || (d.undoMinutes is int && d.undoMinutes >= 0 && d.undoMinutes <= 10))
           && (!('twint' in d) || isText(d.twint, 40))
-          && (!('logoPath' in d) || isText(d.logoPath, 200));
+          && (!('logoPath' in d) || (d.logoPath is string && d.logoPath.matches('^clubs/' + c + '/logo/[A-Za-z0-9]{20}$')));
       }
       allow read: if hasAccess(c) || isOperator();
       allow create: if isOperator() && validClub(request.resource.data);
@@ -175,10 +175,55 @@ service cloud.firestore {
       match /purchases/{id} {
         allow read: if seesAll(c);
         allow create: if isAdmin(c) && isRappen(request.resource.data.total)
-          && request.resource.data.paymentMethod in ['clubCard', 'cash', 'private'];
+          && request.resource.data.paymentMethod in ['clubCard', 'cash', 'private']
+          && (request.resource.data.get('receiptPath', null) == null
+            || (request.resource.data.receiptPath is string
+              && request.resource.data.receiptPath.matches('^clubs/' + c + '/receipts/[A-Za-z0-9]{20}$')));
         allow update: if isAdmin(c) && (resource.data.status == 'draft'
-          || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reimbursed']));
+          || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reimbursed']))
+          && (request.resource.data.get('receiptPath', null) == null
+            || request.resource.data.receiptPath.matches('^clubs/' + c + '/receipts/[A-Za-z0-9]{20}$'));
         allow delete: if isAdmin(c) && resource.data.status == 'draft';
+      }
+
+      // Uploads: höchstens 10 MB pro Datei, pro Verein und Tag (UTC) höchstens 50 MB und 30 Dateien
+      function today() { return string(int(request.time.toMillis() / 86400000)); }
+      function quotaPath() { return /databases/$(database)/documents/clubs/$(c)/uploadQuota/$(today()); }
+      function quotaBefore() {
+        return exists(quotaPath()) ? get(quotaPath()).data : {'bytes': 0, 'count': 0};
+      }
+
+      match /uploads/{id} {
+        allow read: if seesAll(c);
+        allow create: if isAdmin(c)
+          && id.matches('^[A-Za-z0-9]{20}$')
+          && request.resource.data.keys().hasOnly(['kind', 'size', 'contentType', 'day', 'createdAt', 'createdBy'])
+          && request.resource.data.kind in ['receipt', 'logo']
+          && request.resource.data.size is int && request.resource.data.size > 0
+          && request.resource.data.size <= (request.resource.data.kind == 'logo' ? 2 : 10) * 1024 * 1024
+          && request.resource.data.contentType in (request.resource.data.kind == 'logo'
+            ? ['image/jpeg', 'image/png', 'image/webp']
+            : ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'])
+          && request.resource.data.day == today()
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.createdBy == request.auth.uid
+          && getAfter(quotaPath()).data.lastUploadId == id
+          && getAfter(quotaPath()).data.bytes == quotaBefore().bytes + request.resource.data.size
+          && getAfter(quotaPath()).data.count == quotaBefore().count + 1;
+        allow update, delete: if false;
+      }
+
+      match /uploadQuota/{day} {
+        allow read: if seesAll(c);
+        allow create, update: if isAdmin(c)
+          && day == today()
+          && request.resource.data.keys().hasOnly(['bytes', 'count', 'lastUploadId'])
+          && request.resource.data.bytes is int && request.resource.data.bytes <= 50 * 1024 * 1024
+          && request.resource.data.count is int && request.resource.data.count <= 30
+          && request.resource.data.lastUploadId is string
+          && !exists(/databases/$(database)/documents/clubs/$(c)/uploads/$(request.resource.data.lastUploadId))
+          && existsAfter(/databases/$(database)/documents/clubs/$(c)/uploads/$(request.resource.data.lastUploadId));
+        allow delete: if false;
       }
 
       match /cashBook/{id} {

@@ -23,7 +23,7 @@
 ## Text und UTF-8
 - Alle Dateien UTF-8 ohne BOM, Zeilenende LF (`.editorconfig`, `.gitattributes`, CI-Prüfung `npm run check:utf8`).
 - Benutzereingaben vor dem Speichern mit `cleanText()` bzw. `cleanMultiline()` normalisieren (NFC, Steuerzeichen entfernen, trimmen); E-Mails mit `normalizeEmail()` und `isValidEmail()` (u. a. kein `/`, weil die E-Mail Dokument-ID ist).
-- Sortieren mit `compareText()` (de-CH), Suchen mit `fold()` (ohne Akzente, «muller» findet «Müller»). Kein `localeCompare` ohne Locale, kein ASCII-Filter, der Umlaute entfernt; Dateinamen mit `safeFileName()`.
+- Sortieren mit `compareText()` (de-CH), Suchen mit `fold()` (ohne Akzente, «muller» findet «Müller»). Kein `localeCompare` ohne Locale, kein ASCII-Filter, der Umlaute entfernt.
 - Längenbegrenzungen in den Regeln zählen Zeichen; Tests mit Umlauten, anderen Schriften und Emoji ergänzen, wenn neue Textfelder dazukommen.
 
 ## Sicherheit und Datenschutz
@@ -40,7 +40,7 @@ Höchste Datensicherheit und Datensparsamkeit haben Vorrang vor Komfort und Temp
 **Sichere Umsetzung**
 - Der Client ist nicht vertrauenswürdig. Jede Prüfung, die zählt, gehört in `firestore.rules` / `storage.rules`, mit Positiv- und Negativtests. Standard ist «verweigern».
 - Kein `dangerouslySetInnerHTML`, kein `eval`, keine dynamisch zusammengesetzten HTML-Strings aus Nutzereingaben. Werte, die in `document.write` (QR-Schild) landen, escapen.
-- Uploads nur mit Typ- und Grössenbeschränkung in den Storage-Regeln.
+- Uploads nur über `uploadFile()` (`src/lib/upload.ts`): Datei wird vorher in Firestore unter `uploads/{id}` angemeldet und zählt aufs Tageskontingent (`uploadQuota/{Tag}`), die Storage-Regeln lassen nur angemeldete Dateien mit passender Grösse und passendem Typ zu. Limits: Beleg 10 MB, Logo 2 MB, pro Verein und Tag 50 MB bzw. 30 Dateien. Dateinamen sind IDs, nie Originalnamen; Bilder werden neu kodiert (verkleinert, ohne Metadaten wie GPS). Keine SVG-Uploads.
 - Keine Secrets im Repository oder im Client. Die öffentliche `firebaseConfig` ist kein Secret; Service-Account-Schlüssel und Tokens gehören nur in GitHub Secrets.
 - Strikte Security-Header im Hosting (CSP ohne `unsafe-inline`/`unsafe-eval` soweit möglich, HSTS, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, `frame-ancestors 'none'`).
 - Firebase App Check vorsehen, sobald es produktiv geht.

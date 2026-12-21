@@ -181,6 +181,7 @@ function BalanceImport({ onClose }: { onClose: () => void }) {
 
   async function read(file: File) {
     setError('');
+    if (file.size > 10 * 1024 * 1024) { setError('Die Datei darf höchstens 10 MB gross sein.'); return; }
     try {
       const sheet = await readSheet(file);
       const head = sheet[0].map((c) => fold(cleanText(String(c ?? ''))));

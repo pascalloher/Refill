@@ -14,17 +14,25 @@ service firebase.storage {
     }
     function isTreasurer(c) { return (hasAccess(c) && role(c) == 'treasurer') || isOperator(); }
     function seesAll(c) { return (hasAccess(c) && role(c) in ['treasurer', 'auditor']) || isOperator(); }
-    function imageOrPdf() {
-      return request.resource.contentType.matches('image/.*') || request.resource.contentType == 'application/pdf';
+    // Nur Dateien, die vorher in Firestore unter uploads/{id} angemeldet wurden (Tageskontingent)
+    function announced(c, id, kind) {
+      let u = firestore.get(/databases/(default)/documents/clubs/$(c)/uploads/$(id)).data;
+      return u.kind == kind
+        && u.createdBy == request.auth.uid
+        && u.size == request.resource.size
+        && u.contentType == request.resource.contentType;
     }
 
-    match /clubs/{c}/logo/{file} {
+    match /clubs/{c}/logo/{id} {
       allow read: if hasAccess(c) || isOperator();
-      allow write: if isTreasurer(c) && request.resource.size < 2 * 1024 * 1024 && request.resource.contentType.matches('image/.*');
+      allow create: if isTreasurer(c) && resource == null
+        && request.resource.size <= 2 * 1024 * 1024 && announced(c, id, 'logo');
+      allow update, delete: if false;
     }
-    match /clubs/{c}/receipts/{file} {
+    match /clubs/{c}/receipts/{id} {
       allow read: if seesAll(c);
-      allow create: if isTreasurer(c) && request.resource.size < 10 * 1024 * 1024 && imageOrPdf();
+      allow create: if isTreasurer(c) && resource == null
+        && request.resource.size <= 10 * 1024 * 1024 && announced(c, id, 'receipt');
       allow update, delete: if false;
     }
     match /{all=**} {

@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react';
 import { collection, doc, setDoc, updateDoc } from 'firebase/firestore';
-import { ref, uploadBytes } from 'firebase/storage';
 import QRCode from 'qrcode';
-import { db, storage } from '../../lib/firebase';
-import { useClub } from '../../lib/session';
+import { db } from '../../lib/firebase';
+import { useClub, useSession } from '../../lib/session';
+import { uploadFile, UploadError } from '../../lib/upload';
 import { chf, toRappen } from '../../lib/format';
 import type { PickupLocation, StorageLocation } from '../../lib/types';
 import { contrastOnWhite, Logo, Table } from '../../components/ui';
 import { useAdminData } from './data';
-import { cleanText, safeFileName } from '../../lib/text';
+import { cleanText } from '../../lib/text';
 
 const COLORS = ['#E30613', '#1D4F86', '#1F6B3A', '#141414', '#6B3FA0', '#B34700'];
 const HEX = /^#[0-9a-f]{6}$/i;
@@ -27,6 +27,7 @@ export default function Settings() {
 
 function ClubProfile() {
   const { club, clubId } = useClub();
+  const { user } = useSession();
   const d = useAdminData();
   const [f, setF] = useState({ name: club.name, shortName: club.shortName, color: club.color, twint: club.twint ?? '', debtLimit: chf(club.debtLimit ?? 0) });
   const [info, setInfo] = useState('');
@@ -43,10 +44,12 @@ function ClubProfile() {
     } catch (e) { setError((e as Error).message); }
   }
   async function uploadLogo(file: File) {
-    if (file.size > 2_000_000) { setError('Das Logo darf höchstens 2 MB gross sein.'); return; }
-    const path = `clubs/${clubId}/logo/${Date.now()}-${safeFileName(file.name)}`;
-    try { await uploadBytes(ref(storage, path), file); await updateDoc(doc(db, `clubs/${clubId}`), { logoPath: path }); setInfo('Logo gespeichert.'); }
-    catch (e) { setError((e as Error).message); }
+    setInfo(''); setError('');
+    try {
+      const path = await uploadFile(clubId, 'logo', file, user!.uid);
+      await updateDoc(doc(db, `clubs/${clubId}`), { logoPath: path });
+      setInfo('Logo gespeichert.');
+    } catch (e) { setError(e instanceof UploadError ? e.message : (e as Error).message); }
   }
   const ro = !d.canEdit;
   return (
@@ -54,7 +57,7 @@ function ClubProfile() {
       <h2>Vereinsprofil</h2>
       <div className="row" style={{ gap: 16 }}>
         <Logo club={club} large />
-        {!ro && <label className="btn small">Logo hochladen<input type="file" accept="image/png,image/svg+xml,image/jpeg,image/webp" hidden onChange={(e) => e.target.files?.[0] && uploadLogo(e.target.files[0])} /></label>}
+        {!ro && <label className="btn small">Logo hochladen<input type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={(e) => e.target.files?.[0] && uploadLogo(e.target.files[0])} /></label>}
       </div>
       <label className="field">Vereinsname<input disabled={ro} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></label>
       <div className="grid2">
