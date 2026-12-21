@@ -1,0 +1,42 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    function accessDoc(c) {
+      return /databases/(default)/documents/clubs/$(c)/access/$(request.auth.token.email.lower());
+    }
+    function hasAccess(c) {
+      return request.auth != null && request.auth.token.email_verified == true && firestore.exists(accessDoc(c));
+    }
+    function role(c) { return firestore.get(accessDoc(c)).data.role; }
+    function isOperator() {
+      return request.auth != null && firestore.exists(/databases/(default)/documents/operators/$(request.auth.uid));
+    }
+    function isTreasurer(c) { return (hasAccess(c) && role(c) == 'treasurer') || isOperator(); }
+    function seesAll(c) { return (hasAccess(c) && role(c) in ['treasurer', 'auditor']) || isOperator(); }
+    // Nur Dateien, die vorher in Firestore unter uploads/{id} angemeldet wurden (Tageskontingent)
+    function announced(c, id, kind) {
+      let u = firestore.get(/databases/(default)/documents/clubs/$(c)/uploads/$(id)).data;
+      return u.kind == kind
+        && u.createdBy == request.auth.uid
+        && u.size == request.resource.size
+        && u.contentType == request.resource.contentType;
+    }
+
+    match /clubs/{c}/logo/{id} {
+      allow read: if hasAccess(c) || isOperator();
+      allow create: if isTreasurer(c) && resource == null
+        && request.resource.size <= 2 * 1024 * 1024 && announced(c, id, 'logo');
+      allow update, delete: if false;
+    }
+    match /clubs/{c}/receipts/{id} {
+      allow read: if seesAll(c);
+      allow create: if isTreasurer(c) && resource == null
+        && request.resource.size <= 10 * 1024 * 1024 && announced(c, id, 'receipt');
+      allow update, delete: if false;
+    }
+    match /{all=**} {
+      allow read, write: if false;
+    }
+  }
+}

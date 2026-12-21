@@ -1,0 +1,41 @@
+{
+  "name": "refill",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Refill – Getränkeliste für Vereine",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -p tsconfig.json && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -p tsconfig.json",
+    "test:rules": "firebase emulators:exec --only firestore,storage --project demo-refill \"vitest run tests\"",
+    "deploy": "npm run build && firebase deploy",
+    "emulator": "firebase emulators:start --project demo-refill",
+    "check:utf8": "node scripts/check-utf8.mjs"
+  },
+  "dependencies": {
+    "qrcode": "^1.5.4",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-router-dom": "^7.18.8",
+    "read-excel-file": "^9.3.30",
+    "write-excel-file": "^4.1.21"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^6.0.0",
+    "@types/qrcode": "^1.5.6",
+    "@types/react": "^18.3.33",
+    "@types/react-dom": "^18.3.7",
+    "@vitejs/plugin-react": "^6.3.1",
+    "firebase": "^13.5.1",
+    "firebase-tools": "^16.0.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.4",
+    "vite-plugin-pwa": "^2.0.0",
+    "vitest": "^5.1.2"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
