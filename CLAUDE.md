@@ -15,6 +15,17 @@
 - Saldo, Bestand und Kassenbestand werden immer aus den Buchungen berechnet (`src/lib/calc.ts`), nie gespeichert.
 - Der App wird nie vertraut: jede neue Schreiboperation braucht eine passende Regel in `firestore.rules` bzw. `storage.rules` und Tests in `tests/firestore.rules.test.ts`.
 
+## Darstellung
+- Hell, Dunkel und Automatisch (folgt `prefers-color-scheme`), umschaltbar unter «Konto» und in der Verwaltung; die Wahl liegt nur im `localStorage` des Geräts (`src/lib/theme.ts`).
+- Farben nur über die CSS-Variablen in `src/styles.css` (`--bg`, `--surface`, `--text`, `--muted`, `--line`, `--dark`, `--on-dark` …), keine festen Hex-Werte in Komponenten. Ausnahme: Vereins- und Produktfarben sowie weisse Schrift auf `--accent`.
+- Neue Ansichten immer in beiden Modi prüfen (Kontrast mindestens 4.5 : 1 für Text).
+
+## Text und UTF-8
+- Alle Dateien UTF-8 ohne BOM, Zeilenende LF (`.editorconfig`, `.gitattributes`, CI-Prüfung `npm run check:utf8`).
+- Benutzereingaben vor dem Speichern mit `cleanText()` bzw. `cleanMultiline()` normalisieren (NFC, Steuerzeichen entfernen, trimmen); E-Mails mit `normalizeEmail()` und `isValidEmail()` (u. a. kein `/`, weil die E-Mail Dokument-ID ist).
+- Sortieren mit `compareText()` (de-CH), Suchen mit `fold()` (ohne Akzente, «muller» findet «Müller»). Kein `localeCompare` ohne Locale, kein ASCII-Filter, der Umlaute entfernt; Dateinamen mit `safeFileName()`.
+- Längenbegrenzungen in den Regeln zählen Zeichen; Tests mit Umlauten, anderen Schriften und Emoji ergänzen, wenn neue Textfelder dazukommen.
+
 ## Sicherheit und Datenschutz
 Höchste Datensicherheit und Datensparsamkeit haben Vorrang vor Komfort und Tempo.
 

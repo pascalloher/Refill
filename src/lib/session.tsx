@@ -3,6 +3,7 @@ import { onAuthStateChanged, type User } from 'firebase/auth';
 import { collectionGroup, doc, getDoc, onSnapshot, query, where } from 'firebase/firestore';
 import { auth, db } from './firebase';
 import type { Access, Club } from './types';
+import { normalizeEmail } from './text';
 
 export interface ClubAccess { clubId: string; access: Access; }
 
@@ -28,7 +29,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     if (!user || !user.emailVerified || !user.email) { setAccesses([]); setOperator(false); return; }
     setAccessLoading(true);
     getDoc(doc(db, 'operators', user.uid)).then((s) => setOperator(s.exists())).catch(() => setOperator(false));
-    const q = query(collectionGroup(db, 'access'), where('email', '==', user.email.toLowerCase()));
+    const q = query(collectionGroup(db, 'access'), where('email', '==', normalizeEmail(user.email)));
     return onSnapshot(q, (snap) => {
       setAccesses(snap.docs.map((d) => ({ clubId: d.ref.parent.parent!.id, access: d.data() as Access })));
       setAccessLoading(false);

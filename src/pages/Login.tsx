@@ -4,6 +4,7 @@ import {
 } from 'firebase/auth';
 import { VersionInfo } from '../components/VersionInfo';
 import { auth } from '../lib/firebase';
+import { normalizeEmail } from '../lib/text';
 
 type Mode = 'signIn' | 'signUp' | 'reset';
 
@@ -28,7 +29,7 @@ export default function Login() {
     e.preventDefault();
     setError(''); setInfo(''); setBusy(true);
     try {
-      const mail = email.trim().toLowerCase();
+      const mail = normalizeEmail(email);
       if (mode === 'signIn') await signInWithEmailAndPassword(auth, mail, password);
       else if (mode === 'signUp') {
         if (password.length < 8) throw { code: 'auth/weak-password' };

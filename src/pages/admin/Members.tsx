@@ -9,6 +9,7 @@ import { addTreasurerEntry } from '../../lib/actions';
 import type { Member, Role } from '../../lib/types';
 import { Dialog, Table } from '../../components/ui';
 import { transactionLabel, useAdminData } from './data';
+import { cleanText, fold, isValidEmail, normalizeEmail, sameText } from '../../lib/text';
 
 const ROLES: [Role, string][] = [['member', 'Mitglied'], ['helper', 'Helfer'], ['treasurer', 'Kassier'], ['auditor', 'Revisor']];
 type Draft = Omit<Member, 'id'> & { id?: string };
@@ -30,7 +31,7 @@ export default function Members() {
     if (filter === 'credit' && b >= 0) return false;
     if (filter === 'inactive' && m.active) return false;
     if (filter !== 'inactive' && filter !== 'all' && !m.active) return false;
-    return `${m.lastName} ${m.firstName} ${m.email} ${m.reference}`.toLowerCase().includes(search.toLowerCase());
+    return fold(`${m.lastName} ${m.firstName} ${m.email} ${m.reference}`).includes(fold(search.trim()));
   });
   const totalOpen = [...balances.values()].filter((x) => x > 0).reduce((a, b) => a + b, 0);
 
@@ -84,12 +85,13 @@ function MemberForm({ initial, onClose }: { initial: Draft; onClose: () => void 
 
   async function save() {
     setError('');
-    const email = m.email.trim().toLowerCase();
+    const email = normalizeEmail(m.email);
+    if (email && !isValidEmail(email)) { setError('Bitte eine gültige E-Mail-Adresse angeben.'); return; }
     if (email && d.members.some((x) => x.email === email && x.id !== m.id)) { setError('Diese E-Mail gehört schon einem anderen Mitglied.'); return; }
     const batch = writeBatch(db);
     const ref = m.id ? doc(db, `${d.base}/members/${m.id}`) : doc(collection(db, `${d.base}/members`));
-    batch.set(ref, { lastName: m.lastName.trim(), firstName: m.firstName.trim(), email, phone: m.phone.trim(), role: m.role, active: m.active, reference: m.reference.trim(), feeExempt: m.feeExempt });
-    const previous = initial.email?.trim().toLowerCase();
+    batch.set(ref, { lastName: cleanText(m.lastName), firstName: cleanText(m.firstName), email, phone: cleanText(m.phone), role: m.role, active: m.active, reference: cleanText(m.reference), feeExempt: m.feeExempt });
+    const previous = initial.email ? normalizeEmail(initial.email) : '';
     if (previous && (previous !== email || !m.active)) batch.delete(doc(db, `${d.base}/access/${previous}`));
     if (email && m.active) batch.set(doc(db, `${d.base}/access/${email}`), { email, memberId: ref.id, role: m.role });
     try { await batch.commit(); onClose(); } catch (e) { setError((e as Error).message); }
@@ -112,7 +114,7 @@ function MemberForm({ initial, onClose }: { initial: Draft; onClose: () => void 
       <label className="check"><input type="checkbox" checked={m.active} onChange={(e) => set('active', e.target.checked)} />Aktiv</label>
       <label className="check"><input type="checkbox" checked={m.feeExempt} onChange={(e) => set('feeExempt', e.target.checked)} />Vom Mitgliederbeitrag befreit</label>
       {error && <div className="error">{error}</div>}
-      <button className="btn primary" disabled={!m.lastName.trim()} onClick={save}>Speichern</button>
+      <button className="btn primary" disabled={!cleanText(m.lastName)} onClick={save}>Speichern</button>
     </Dialog>
   );
 }
@@ -126,8 +128,8 @@ function MemberDetail({ member, onClose, onEdit }: { member: Member; onClose: ()
 
   async function addAdjustment() {
     const r = toRappen(adj.amount);
-    if (r === null || r === 0 || !adj.note.trim()) { setError('Betrag und Begründung angeben. Positiv erhöht den offenen Betrag.'); return; }
-    try { await addTreasurerEntry(d.base, { type: 'adjustment', memberId: member.id, amount: r, note: adj.note.trim(), date: todayIso() }); setAdj({ amount: '', note: '' }); }
+    if (r === null || r === 0 || !cleanText(adj.note)) { setError('Betrag und Begründung angeben. Positiv erhöht den offenen Betrag.'); return; }
+    try { await addTreasurerEntry(d.base, { type: 'adjustment', memberId: member.id, amount: r, note: cleanText(adj.note), date: todayIso() }); setAdj({ amount: '', note: '' }); }
     catch (e) { setError((e as Error).message); }
   }
 
@@ -181,19 +183,20 @@ function BalanceImport({ onClose }: { onClose: () => void }) {
     setError('');
     try {
       const sheet = await readSheet(file);
-      const head = sheet[0].map((c) => String(c ?? '').trim().toLowerCase());
+      const head = sheet[0].map((c) => fold(cleanText(String(c ?? ''))));
       const col = (...names: string[]) => head.findIndex((h) => names.some((n) => h === n || h.includes(n)));
       const iLast = col('name', 'nachname'), iFirst = col('vorname'), iMail = col('e-mail', 'email'), iBal = col('saldo', 'offener betrag', 'offen');
       if (iLast < 0 || iBal < 0) { setError('Die erste Zeile braucht mindestens die Spalten «Name» und «Saldo».'); return; }
       const parsed: ImportRow[] = [];
       for (const r of sheet.slice(1)) {
-        const lastName = String(r[iLast] ?? '').trim();
+        const lastName = cleanText(String(r[iLast] ?? ''));
         if (!lastName) continue;
-        const firstName = iFirst >= 0 ? String(r[iFirst] ?? '').trim() : '';
+        const firstName = iFirst >= 0 ? cleanText(String(r[iFirst] ?? '')) : '';
         const raw = r[iBal];
         const balance = typeof raw === 'number' ? Math.round(raw * 100) : toRappen(String(raw ?? '0')) ?? 0;
-        const email = iMail >= 0 ? String(r[iMail] ?? '').trim().toLowerCase() : '';
-        const existingId = d.members.find((m) => m.lastName.toLowerCase() === lastName.toLowerCase() && m.firstName.toLowerCase() === firstName.toLowerCase())?.id;
+        const email = iMail >= 0 ? normalizeEmail(String(r[iMail] ?? '')) : '';
+        if (email && !isValidEmail(email)) { setError(`Ungültige E-Mail-Adresse bei ${lastName} ${firstName}.`); return; }
+        const existingId = d.members.find((m) => sameText(m.lastName, lastName) && sameText(m.firstName, firstName))?.id;
         parsed.push({ lastName, firstName, email, balance, existingId });
       }
       setRows(parsed);

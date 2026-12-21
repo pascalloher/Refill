@@ -46,6 +46,8 @@ jobs:
       - run: npm ci --ignore-scripts
       - name: Bekannte Schwachstellen
         run: npm audit --audit-level=high
+      - name: Textdateien sind UTF-8
+        run: npm run check:utf8
       - run: npm run typecheck
       - name: Sicherheitsregeln testen
         run: npm run test:rules

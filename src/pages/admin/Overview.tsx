@@ -50,7 +50,7 @@ export default function Overview() {
           <h2>Zu erledigen</h2>
           {todos.length === 0 && <div className="muted">Nichts offen.</div>}
           {todos.map((t, i) => (
-            <div key={i} className="row" style={{ borderBottom: '1px solid #F0ECE7', paddingBottom: 10 }}>
+            <div key={i} className="row" style={{ borderBottom: '1px solid var(--line-soft)', paddingBottom: 10 }}>
               <span className="badge yellow">{t.tag}</span>
               <span style={{ flex: '1 1 200px' }}>{t.text}</span>
               <Link className="btn small" to={`../${t.link}`}>Öffnen</Link>

@@ -5,6 +5,7 @@ import { chf, toRappen } from '../../lib/format';
 import type { Product } from '../../lib/types';
 import { Bottle, Dialog, Table, tint } from '../../components/ui';
 import { useAdminData } from './data';
+import { cleanText } from '../../lib/text';
 
 const COLORS = ['#7A4A12', '#8A6A10', '#2B6CB0', '#C8102E', '#9E0B0F', '#141414', '#B08900', '#D9682A', '#1F6B3A', '#6B3FA0'];
 
@@ -46,8 +47,8 @@ function ProductDialog({ initial, onClose }: { initial: Product; onClose: () => 
   const categories = Array.from(new Set(['Bier/Saft', 'Mineral', ...d.products.map((x) => x.category)]));
   async function save() {
     const r = toRappen(price);
-    if (!p.name.trim() || r === null || r < 0) { setError('Name und gültigen Preis angeben.'); return; }
-    const { id, ...rest } = { ...p, name: p.name.trim(), price: r };
+    if (!cleanText(p.name) || r === null || r < 0) { setError('Name und gültigen Preis angeben.'); return; }
+    const { id, ...rest } = { ...p, name: cleanText(p.name), price: r };
     try { await setDoc(doc(db, `${d.base}/products/${id}`), rest); onClose(); } catch (e) { setError((e as Error).message); }
   }
   const ro = !d.canEdit;
@@ -63,7 +64,7 @@ function ProductDialog({ initial, onClose }: { initial: Product; onClose: () => 
       <div className="field"><span className="muted text-small">Farbe</span>
         <div className="row">{COLORS.map((c) => (
           <button key={c} disabled={ro} aria-label={`Farbe ${c}`} onClick={() => setP({ ...p, color: c })}
-            style={{ width: 36, height: 36, borderRadius: '50%', background: c, border: 'none', cursor: 'pointer', boxShadow: p.color === c ? '0 0 0 3px #fff, 0 0 0 5px #141414' : 'none' }} />
+            style={{ width: 36, height: 36, borderRadius: '50%', background: c, border: 'none', cursor: 'pointer', boxShadow: p.color === c ? '0 0 0 3px var(--bg), 0 0 0 5px var(--text)' : 'none' }} />
         ))}</div>
       </div>
       <h2>Mindestbestand</h2>

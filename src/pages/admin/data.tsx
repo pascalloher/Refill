@@ -4,6 +4,7 @@ import { useClub } from '../../lib/session';
 import type {
   CashEntry, HelperDay, Member, PickupLocation, Product, Purchase, StockMovement, StorageLocation, Transaction
 } from '../../lib/types';
+import { compareText } from '../../lib/text';
 
 export interface AdminData {
   members: Member[];
@@ -37,8 +38,8 @@ export function AdminDataProvider({ children }: { children: ReactNode }) {
   const helperDays = useCollection<HelperDay>(`${base}/helperDays`);
   const all = [members, products, storageLocations, pickupLocations, transactions, stockMovements, purchases, cashBook, helperDays];
   const value: AdminData = {
-    members: [...members.data].sort((a, b) => a.lastName.localeCompare(b.lastName) || a.firstName.localeCompare(b.firstName)),
-    products: [...products.data].sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || a.name.localeCompare(b.name)),
+    members: [...members.data].sort((a, b) => compareText(a.lastName, b.lastName) || compareText(a.firstName, b.firstName)),
+    products: [...products.data].sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || compareText(a.name, b.name)),
     storageLocations: storageLocations.data,
     pickupLocations: pickupLocations.data,
     transactions: transactions.data,

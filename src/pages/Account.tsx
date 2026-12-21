@@ -8,6 +8,7 @@ import { balance, timeMs, withRunningBalance } from '../lib/calc';
 import type { Member, PickupLocation, Transaction } from '../lib/types';
 import AppNav from '../components/AppNav';
 import { VersionInfo } from '../components/VersionInfo';
+import { ThemeSwitch } from '../components/ThemeSwitch';
 
 const METHOD: Record<string, string> = { twint: 'TWINT', cash: 'bar', bank: 'Bank' };
 
@@ -49,7 +50,7 @@ export default function Account() {
           <div className="label">{open < 0 ? 'Guthaben' : 'Offener Betrag'}</div>
           <div className="amount">CHF {chf(Math.abs(open))}</div>
           {club.debtLimit && open > club.debtLimit ? (
-            <div style={{ color: '#FFD27A', fontSize: 14 }}>Bitte begleiche deinen offenen Betrag, er liegt über CHF {chf(club.debtLimit)}.</div>
+            <div style={{ color: 'var(--warn-on-dark)', fontSize: 14 }}>Bitte begleiche deinen offenen Betrag, er liegt über CHF {chf(club.debtLimit)}.</div>
           ) : null}
         </div>
 
@@ -95,7 +96,12 @@ export default function Account() {
             </div>
           ))}
         </div>
-        <div style={{ padding: '24px 4px 8px' }}><VersionInfo /></div>
+        <section className="card stack" style={{ gap: 10 }}>
+          <h2>Darstellung</h2>
+          <ThemeSwitch />
+          <div className="muted text-small">«Automatisch» folgt der Einstellung von Gerät und Browser. Die Wahl gilt nur auf diesem Gerät.</div>
+        </section>
+        <div style={{ padding: '8px 4px' }}><VersionInfo /></div>
       </div>
       <AppNav />
     </div>

@@ -3,7 +3,9 @@ import ReactDOM from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import './styles.css';
 import { build, startUpdateChecks } from './lib/version';
+import { initTheme } from './lib/theme';
 
+initTheme();
 startUpdateChecks();
 
 const root = ReactDOM.createRoot(document.getElementById('root')!);

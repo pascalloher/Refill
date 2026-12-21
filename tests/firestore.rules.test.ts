@@ -210,3 +210,20 @@ describe('Lesen', () => {
     await assertSucceeds(getDocs(collection(db('kurt'), `${C}/cashBook`)));
   });
 });
+
+describe('UTF-8', () => {
+  const member = (lastName: string, firstName: string) => ({
+    lastName, firstName, email: 'zoe@example.ch', phone: '+41 71 000 00 00', role: 'member', active: true, reference: 'MFGO-099', feeExempt: false
+  });
+  it('Namen mit Umlauten, Akzenten und anderen Schriften', async () => {
+    await assertSucceeds(setDoc(doc(db('kurt'), `${C}/members/neu`), member('Müller-Šimić', 'Zoë Françoise')));
+    await assertSucceeds(setDoc(doc(db('kurt'), `${C}/members/neu2`), member('Παπαδόπουλος', 'Łukasz 李')));
+  });
+  it('Produktname mit Emoji', async () => {
+    await assertSucceeds(setDoc(doc(db('kurt'), `${C}/products/neu`), { name: 'Rivella 🍺 Grün', price: 300, active: true, category: 'Mineral' }));
+  });
+  it('Längenbegrenzung zählt Zeichen, nicht Bytes', async () => {
+    await assertSucceeds(setDoc(doc(db('kurt'), `${C}/members/lang`), member('ü'.repeat(80), 'ä')));
+    await assertFails(setDoc(doc(db('kurt'), `${C}/members/zulang`), member('ü'.repeat(81), 'ä')));
+  });
+});

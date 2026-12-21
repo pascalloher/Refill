@@ -13,7 +13,7 @@ export function VersionInfo({ dark }: { dark?: boolean }) {
     return () => { active = false; document.removeEventListener('visibilitychange', onVisible); };
   }, []);
   const outdated = live !== null && (live.commit !== build.commit || live.buildTime !== build.buildTime);
-  const color = dark ? '#A8A29C' : undefined;
+  const color = dark ? 'var(--on-dark-muted)' : undefined;
   return (
     <div className="text-small muted" style={{ color, lineHeight: 1.5 }}>
       <div title={`Commit ${build.commit}${build.commitTime ? ` vom ${formatBuildTime(build.commitTime)}` : ''}`}>

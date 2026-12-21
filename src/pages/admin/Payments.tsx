@@ -7,6 +7,7 @@ import { addCashEntry, addTreasurerEntry } from '../../lib/actions';
 import type { PaymentMethod } from '../../lib/types';
 import { Table } from '../../components/ui';
 import { memberName, useAdminData } from './data';
+import { cleanText } from '../../lib/text';
 
 const METHODS: [PaymentMethod, string][] = [['twint', 'TWINT'], ['cash', 'Bar'], ['bank', 'Bank / Vereinskonto']];
 
@@ -31,7 +32,7 @@ export default function Payments() {
     const batch = writeBatch(db);
     await addTreasurerEntry(d.base, {
       type: 'payment', memberId: f.memberId, amount: -drinks, method: f.method, date: f.date,
-      note: f.note.trim() || `Zahlung ${METHODS.find((m) => m[0] === f.method)![1]}`, fee: fee || undefined
+      note: cleanText(f.note) || `Zahlung ${METHODS.find((m) => m[0] === f.method)![1]}`, fee: fee || undefined
     }, batch);
     if (f.method === 'cash') await addCashEntry(d.base, { date: f.date, note: `Bareinnahme ${name}`, amount: drinks, type: 'income' }, batch);
     try {

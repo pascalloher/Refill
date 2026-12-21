@@ -8,6 +8,7 @@ import { chf, toRappen } from '../../lib/format';
 import type { PickupLocation, StorageLocation } from '../../lib/types';
 import { contrastOnWhite, Logo, Table } from '../../components/ui';
 import { useAdminData } from './data';
+import { cleanText, safeFileName } from '../../lib/text';
 
 const COLORS = ['#E30613', '#1D4F86', '#1F6B3A', '#141414', '#6B3FA0', '#B34700'];
 const HEX = /^#[0-9a-f]{6}$/i;
@@ -35,15 +36,15 @@ function ClubProfile() {
   async function save() {
     setInfo(''); setError('');
     const limit = toRappen(f.debtLimit);
-    if (!f.name.trim() || !f.shortName.trim() || limit === null || !HEX.test(f.color)) { setError('Name, Kurzname, Farbe (#RRGGBB) und Schuldengrenze prüfen.'); return; }
+    if (!cleanText(f.name) || !cleanText(f.shortName) || limit === null || !HEX.test(f.color)) { setError('Name, Kurzname, Farbe (#RRGGBB) und Schuldengrenze prüfen.'); return; }
     try {
-      await updateDoc(doc(db, `clubs/${clubId}`), { name: f.name.trim(), shortName: f.shortName.trim().toUpperCase(), color: f.color, twint: f.twint.trim(), debtLimit: limit });
+      await updateDoc(doc(db, `clubs/${clubId}`), { name: cleanText(f.name), shortName: cleanText(f.shortName).toLocaleUpperCase('de-CH'), color: f.color, twint: cleanText(f.twint), debtLimit: limit });
       setInfo('Gespeichert.');
     } catch (e) { setError((e as Error).message); }
   }
   async function uploadLogo(file: File) {
     if (file.size > 2_000_000) { setError('Das Logo darf höchstens 2 MB gross sein.'); return; }
-    const path = `clubs/${clubId}/logo/${Date.now()}-${file.name.replace(/[^\w.-]/g, '_')}`;
+    const path = `clubs/${clubId}/logo/${Date.now()}-${safeFileName(file.name)}`;
     try { await uploadBytes(ref(storage, path), file); await updateDoc(doc(db, `clubs/${clubId}`), { logoPath: path }); setInfo('Logo gespeichert.'); }
     catch (e) { setError((e as Error).message); }
   }
@@ -65,7 +66,7 @@ function ClubProfile() {
         <div className="row">
           {COLORS.map((c) => (
             <button key={c} disabled={ro} aria-label={`Farbe ${c}`} onClick={() => setF({ ...f, color: c })}
-              style={{ width: 40, height: 40, borderRadius: '50%', background: c, border: 'none', cursor: 'pointer', boxShadow: f.color.toLowerCase() === c.toLowerCase() ? '0 0 0 3px #fff, 0 0 0 5px #141414' : 'none' }} />
+              style={{ width: 40, height: 40, borderRadius: '50%', background: c, border: 'none', cursor: 'pointer', boxShadow: f.color.toLowerCase() === c.toLowerCase() ? '0 0 0 3px var(--bg), 0 0 0 5px var(--text)' : 'none' }} />
           ))}
           <input disabled={ro} className="input" style={{ width: 120 }} aria-label="Farbe als Hex" value={f.color} onChange={(e) => setF({ ...f, color: e.target.value })} />
         </div>
@@ -108,7 +109,7 @@ function Locations() {
         <Table head={['Lagerort', 'Aktiv']}>
           {d.storageLocations.map((l) => (
             <tr key={l.id}>
-              <td><input className="input" disabled={ro} defaultValue={l.name} aria-label="Name des Lagerorts" onBlur={(e) => e.target.value.trim() && e.target.value !== l.name && saveStorage({ ...l, name: e.target.value.trim() })} /></td>
+              <td><input className="input" disabled={ro} defaultValue={l.name} aria-label="Name des Lagerorts" onBlur={(e) => cleanText(e.target.value) && e.target.value !== l.name && saveStorage({ ...l, name: cleanText(e.target.value) })} /></td>
               <td><input type="checkbox" disabled={ro} checked={l.active} aria-label={`${l.name} aktiv`} style={{ width: 22, height: 22 }} onChange={(e) => saveStorage({ ...l, active: e.target.checked })} /></td>
             </tr>
           ))}
@@ -116,7 +117,7 @@ function Locations() {
         {!ro && (
           <div className="row">
             <input className="input" style={{ flex: 1 }} placeholder="Neuer Lagerort" aria-label="Neuer Lagerort" value={newStorage} onChange={(e) => setNewStorage(e.target.value)} />
-            <button className="btn" disabled={!newStorage.trim()} onClick={() => { saveStorage({ id: doc(collection(db, `${d.base}/storageLocations`)).id, name: newStorage.trim(), active: true }); setNewStorage(''); }}>Hinzufügen</button>
+            <button className="btn" disabled={!cleanText(newStorage)} onClick={() => { saveStorage({ id: doc(collection(db, `${d.base}/storageLocations`)).id, name: cleanText(newStorage), active: true }); setNewStorage(''); }}>Hinzufügen</button>
           </div>
         )}
       </section>
@@ -126,7 +127,7 @@ function Locations() {
         <Table head={['Bezugsort', 'Bucht ab aus', 'Aktiv', '']}>
           {d.pickupLocations.map((p) => (
             <tr key={p.id}>
-              <td><input className="input" disabled={ro} defaultValue={p.name} aria-label="Name des Bezugsorts" onBlur={(e) => e.target.value.trim() && e.target.value !== p.name && savePickup({ ...p, name: e.target.value.trim() })} /></td>
+              <td><input className="input" disabled={ro} defaultValue={p.name} aria-label="Name des Bezugsorts" onBlur={(e) => cleanText(e.target.value) && e.target.value !== p.name && savePickup({ ...p, name: cleanText(e.target.value) })} /></td>
               <td>
                 <select className="input" disabled={ro || activeStorage.length < 2} value={p.storageLocationId} aria-label={`Lagerort für ${p.name}`} onChange={(e) => savePickup({ ...p, storageLocationId: e.target.value })}>
                   {d.storageLocations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
@@ -145,8 +146,8 @@ function Locations() {
                 {activeStorage.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
               </select>
             )}
-            <button className="btn" disabled={!newPickup.name.trim() || !activeStorage.length} onClick={() => {
-              savePickup({ id: doc(collection(db, `${d.base}/pickupLocations`)).id, name: newPickup.name.trim(), active: true, storageLocationId: newPickup.storageLocationId || activeStorage[0].id });
+            <button className="btn" disabled={!cleanText(newPickup.name) || !activeStorage.length} onClick={() => {
+              savePickup({ id: doc(collection(db, `${d.base}/pickupLocations`)).id, name: cleanText(newPickup.name), active: true, storageLocationId: newPickup.storageLocationId || activeStorage[0].id });
               setNewPickup({ name: '', storageLocationId: '' });
             }}>Hinzufügen</button>
           </div>

@@ -8,6 +8,7 @@ import { addCashEntry, addStockMovement } from '../../lib/actions';
 import type { Purchase, PurchaseItem } from '../../lib/types';
 import { Dialog, Table } from '../../components/ui';
 import { useAdminData } from './data';
+import { cleanText, safeFileName } from '../../lib/text';
 
 const PAYMENT: [Purchase['paymentMethod'], string][] = [
   ['clubCard', 'Vereinskarte (Konto)'], ['cash', 'Bar aus der Kasse'], ['private', 'Privat bezahlt, Rückerstattung aus der Kasse']
@@ -89,16 +90,16 @@ function PurchaseDialog({ initial, onClose }: { initial: Purchase; onClose: () =
   const removeItem = (i: number) => { setP({ ...p, items: p.items.filter((_, j) => j !== i) }); setAmounts(amounts.filter((_, j) => j !== i)); };
 
   async function upload(file: File) {
-    const path = `clubs/${clubId}/receipts/${p.id}-${Date.now()}-${file.name.replace(/[^\w.-]/g, '_')}`;
+    const path = `clubs/${clubId}/receipts/${p.id}-${Date.now()}-${safeFileName(file.name)}`;
     try { await uploadBytes(ref(storage, path), file); setP({ ...p, receiptPath: path }); }
     catch (e) { setError(`Beleg konnte nicht hochgeladen werden: ${(e as Error).message}`); }
   }
 
   async function save(post: boolean) {
     setError('');
-    const x: Purchase = { ...p, total };
-    if (!x.supplier.trim() || x.items.length === 0) { setError('Lieferant und mindestens eine Position angeben.'); return; }
-    if (x.paymentMethod === 'private' && !x.paidBy.trim()) { setError('Bitte angeben, wer privat bezahlt hat.'); return; }
+    const x: Purchase = { ...p, total, supplier: cleanText(p.supplier), paidBy: cleanText(p.paidBy), items: p.items.map((i) => ({ ...i, label: cleanText(i.label) })) };
+    if (!cleanText(x.supplier) || x.items.length === 0) { setError('Lieferant und mindestens eine Position angeben.'); return; }
+    if (x.paymentMethod === 'private' && !cleanText(x.paidBy)) { setError('Bitte angeben, wer privat bezahlt hat.'); return; }
     if (x.items.some((i) => i.productId && (!Number.isInteger(i.quantity) || !i.storageLocationId))) { setError('Produktpositionen brauchen eine ganze Menge und einen Lagerort.'); return; }
     setBusy(true);
     const { id, ...rest } = x;

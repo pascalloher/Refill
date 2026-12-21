@@ -9,6 +9,7 @@ import { balance } from '../lib/calc';
 import type { HelperDay, Member, PickupLocation, Product, Transaction } from '../lib/types';
 import { Bottle, Logo, tint } from '../components/ui';
 import AppNav from '../components/AppNav';
+import { compareText } from '../lib/text';
 
 interface Entry { id: string; data: Record<string, unknown>; }
 interface Group { product: Product; entries: Entry[]; amount: number; helperDay: boolean; memberId: string; }
@@ -17,7 +18,7 @@ export default function Capture() {
   const { club, access, clubId } = useClub();
   const base = `clubs/${clubId}`;
   const products = useCollection<Product>(`${base}/products`, [where('active', '==', true)], 'active').data
-    .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || a.name.localeCompare(b.name));
+    .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || compareText(a.name, b.name));
   const locations = useCollection<PickupLocation>(`${base}/pickupLocations`, [where('active', '==', true)], 'active').data;
   const now = useMemo(() => Timestamp.now(), []);
   const helperDays = useCollection<HelperDay>(`${base}/helperDays`, [where('end', '>=', now)], 'open').data;
@@ -108,7 +109,7 @@ export default function Capture() {
             <select value={memberId} onChange={(e) => { setMemberId(e.target.value); setGroup(null); }}>
               {access.memberId && <option value={access.memberId}>mich selbst</option>}
               {members.filter((m) => m.id !== access.memberId)
-                .sort((a, b) => a.lastName.localeCompare(b.lastName))
+                .sort((a, b) => compareText(a.lastName, b.lastName) || compareText(a.firstName, b.firstName))
                 .map((m) => <option key={m.id} value={m.id}>{m.lastName} {m.firstName}</option>)}
             </select>
           </label>

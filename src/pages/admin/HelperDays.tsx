@@ -4,6 +4,7 @@ import { db } from '../../lib/firebase';
 import { chf, formatDate, formatTime, todayIso } from '../../lib/format';
 import { Table } from '../../components/ui';
 import { useAdminData } from './data';
+import { cleanText, cleanMultiline } from '../../lib/text';
 
 export default function HelperDays() {
   const d = useAdminData();
@@ -22,9 +23,9 @@ export default function HelperDays() {
   async function create() {
     setError(''); setInfo('');
     const start = new Date(`${f.date}T${f.from}`), end = new Date(`${f.date}T${f.to}`);
-    if (!f.occasion.trim() || !(end > start)) { setError('Anlass und eine gültige Zeit angeben.'); return; }
+    if (!cleanText(f.occasion) || !(end > start)) { setError('Anlass und eine gültige Zeit angeben.'); return; }
     try {
-      await setDoc(doc(collection(db, `${d.base}/helperDays`)), { occasion: f.occasion.trim(), start: Timestamp.fromDate(start), end: Timestamp.fromDate(end), message: f.message.trim() || suggestion });
+      await setDoc(doc(collection(db, `${d.base}/helperDays`)), { occasion: cleanText(f.occasion), start: Timestamp.fromDate(start), end: Timestamp.fromDate(end), message: cleanMultiline(f.message) || suggestion });
       setInfo('Helfertag angelegt. Die Mitteilung kannst du kopieren und an die Mitglieder senden.');
       setF({ ...f, occasion: '', message: '' });
     } catch (e) { setError((e as Error).message); }

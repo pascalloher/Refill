@@ -11,7 +11,8 @@
     "typecheck": "tsc -p tsconfig.json",
     "test:rules": "firebase emulators:exec --only firestore,storage --project demo-refill \"vitest run tests\"",
     "deploy": "npm run build && firebase deploy",
-    "emulator": "firebase emulators:start --project demo-refill"
+    "emulator": "firebase emulators:start --project demo-refill",
+    "check:utf8": "node scripts/check-utf8.mjs"
   },
   "dependencies": {
     "qrcode": "^1.5.4",

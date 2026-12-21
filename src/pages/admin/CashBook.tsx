@@ -4,6 +4,7 @@ import { addCashEntry } from '../../lib/actions';
 import type { CashEntryType } from '../../lib/types';
 import { Kpi, Table } from '../../components/ui';
 import { useAdminData } from './data';
+import { cleanText } from '../../lib/text';
 
 const TYPES: [CashEntryType, string, number][] = [
   ['income', 'Einnahme', 1], ['expense', 'Ausgabe', -1], ['withdrawal', 'Bargeld vom Konto bezogen', 1],
@@ -26,9 +27,9 @@ export default function CashBook() {
   async function add() {
     setError('');
     const r = toRappen(f.amount);
-    if (r === null || r <= 0 || !f.note.trim()) { setError('Positiven Betrag und Text angeben.'); return; }
+    if (r === null || r <= 0 || !cleanText(f.note)) { setError('Positiven Betrag und Text angeben.'); return; }
     const sign = TYPES.find((t) => t[0] === f.type)![2];
-    try { await addCashEntry(d.base, { date: f.date, note: f.note.trim(), amount: sign * r, type: f.type }); setF({ ...f, amount: '', note: '' }); }
+    try { await addCashEntry(d.base, { date: f.date, note: cleanText(f.note), amount: sign * r, type: f.type }); setF({ ...f, amount: '', note: '' }); }
     catch (e) { setError((e as Error).message); }
   }
   async function saveCount() {

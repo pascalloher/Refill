@@ -2,6 +2,7 @@ import { NavLink, Navigate, Route, Routes } from 'react-router-dom';
 import { canSeeAdmin, useClub } from '../../lib/session';
 import { Logo } from '../../components/ui';
 import { VersionInfo } from '../../components/VersionInfo';
+import { ThemeSwitch } from '../../components/ThemeSwitch';
 import { AdminDataProvider, useAdminData } from './data';
 import Overview from './Overview';
 import Members from './Members';
@@ -52,7 +53,7 @@ export default function AdminLayout() {
         <aside className="sidebar">
           <div className="row" style={{ gap: 12 }}>
             <Logo club={club} />
-            <div><div style={{ fontWeight: 700 }}>{club.name}</div><div style={{ fontSize: 13, color: '#A8A29C' }}>Verwaltung</div></div>
+            <div><div style={{ fontWeight: 700 }}>{club.name}</div><div style={{ fontSize: 13, color: 'var(--on-dark-muted)' }}>Verwaltung</div></div>
           </div>
           <nav aria-label="Verwaltung">
             {MENU.map(([path, text, group]) => (
@@ -64,7 +65,7 @@ export default function AdminLayout() {
             <div className="group">App</div>
             <NavLink to={`/c/${clubId}/capture`}>Zur App</NavLink>
           </nav>
-          <div className="who">{access.email || 'Betreiber'} · {access.role === 'auditor' ? 'Revisor (nur lesen)' : 'Kassier'}<div style={{ marginTop: 10 }}><VersionInfo dark /></div></div>
+          <div className="who">{access.email || 'Betreiber'} · {access.role === 'auditor' ? 'Revisor (nur lesen)' : 'Kassier'}<div style={{ marginTop: 12 }}><ThemeSwitch /></div><div style={{ marginTop: 10 }}><VersionInfo dark /></div></div>
         </aside>
         <Content />
       </div>
