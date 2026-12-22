@@ -11,6 +11,8 @@ export interface Club {
   twint?: string;
   debtLimit?: number;
   undoMinutes?: number;
+  membershipFees?: boolean;
+  contact?: string;
 }
 
 export interface Access { email: string; memberId: string; role: Role; }
@@ -27,6 +29,8 @@ export interface Member {
   feeExempt: boolean;
 }
 
+export type DirectoryEntry = Pick<Member, 'id' | 'lastName' | 'firstName' | 'active'>;
+
 export interface Product {
   id: string;
   name: string;
@@ -37,6 +41,9 @@ export interface Product {
   sortOrder: number;
   unit: string;
   minStock: Record<string, number>;
+  bottleDeposit?: number;
+  crateSize?: number;
+  crateDeposit?: number;
 }
 
 export interface StorageLocation { id: string; name: string; active: boolean; }
@@ -89,6 +96,12 @@ export interface StockMovement {
 }
 
 export interface PurchaseItem { productId: string | null; label: string; quantity: number; amount: number; storageLocationId: string | null; }
+export interface DepositLine { productId: string; bottles: number; crates: number; amount: number; }
+export type DepositMovementType = 'purchase' | 'return' | 'adjustment';
+export interface DepositMovement extends DepositLine {
+  id: string; type: DepositMovementType; reason: string; purchaseId?: string; createdAt: Timestamp | null; createdBy: string;
+}
+
 export interface Purchase {
   id: string;
   date: string;
@@ -97,6 +110,9 @@ export interface Purchase {
   paymentMethod: 'clubCard' | 'cash' | 'private';
   paidBy: string;
   items: PurchaseItem[];
+  deposits?: DepositLine[];
+  returns?: DepositLine[];
+  depositTotal?: number;
   receiptPath: string | null;
   status: 'draft' | 'posted';
   reimbursed: boolean;

@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import { useClub } from '../../lib/session';
-import { chf, formatDate, formatTime } from '../../lib/format';
+import { chf, formatDate, formatTime, isoToCh } from '../../lib/format';
 import { balancesByMember, qty, stock, timeMs } from '../../lib/calc';
 import { Kpi, Table } from '../../components/ui';
 import { memberName, transactionLabel, useAdminData } from './data';
@@ -27,9 +27,9 @@ export default function Overview() {
       if (min > 0 && current < min) todos.push({ tag: 'Nachschub', text: `${p.name} in ${l.name}: ${current} von mindestens ${min}`, link: 'inventory' });
     }
   }
-  for (const p of d.purchases.filter((x) => x.status === 'draft')) todos.push({ tag: 'Prüfen', text: `Einkauf ${p.supplier} vom ${p.date} ist ein Entwurf`, link: 'purchases' });
+  for (const p of d.purchases.filter((x) => x.status === 'draft')) todos.push({ tag: 'Prüfen', text: `Einkauf ${p.supplier} vom ${isoToCh(p.date)} ist ein Entwurf`, link: 'purchases' });
   for (const p of d.purchases.filter((x) => x.status === 'posted' && x.paymentMethod === 'private' && !x.reimbursed))
-    todos.push({ tag: 'Auszahlen', text: `Rückerstattung CHF ${chf(p.total)} an ${p.paidBy || 'Einkäufer'} (${p.supplier}, ${p.date})`, link: 'purchases' });
+    todos.push({ tag: 'Auszahlen', text: `Rückerstattung CHF ${chf(p.total)} an ${p.paidBy || 'Einkäufer'} (${p.supplier}, ${isoToCh(p.date)})`, link: 'purchases' });
   if (club.debtLimit) {
     const over = [...balances.values()].filter((b) => b > club.debtLimit!).length;
     if (over) todos.push({ tag: 'Grenze', text: `${over} Mitglied(er) über CHF ${chf(club.debtLimit)}`, link: 'members' });

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { collection, doc, setDoc, updateDoc } from 'firebase/firestore';
 import QRCode from 'qrcode';
 import { db } from '../../lib/firebase';
-import { useClub, useSession } from '../../lib/session';
+import { useClub } from '../../lib/session';
 import { uploadFile, UploadError } from '../../lib/upload';
 import { chf, toRappen } from '../../lib/format';
 import type { PickupLocation, StorageLocation } from '../../lib/types';
@@ -27,9 +27,8 @@ export default function Settings() {
 
 function ClubProfile() {
   const { club, clubId } = useClub();
-  const { user } = useSession();
   const d = useAdminData();
-  const [f, setF] = useState({ name: club.name, shortName: club.shortName, color: club.color, twint: club.twint ?? '', debtLimit: chf(club.debtLimit ?? 0) });
+  const [f, setF] = useState({ name: club.name, shortName: club.shortName, color: club.color, twint: club.twint ?? '', debtLimit: chf(club.debtLimit ?? 0), membershipFees: !!club.membershipFees, contact: club.contact ?? '' });
   const [info, setInfo] = useState('');
   const [error, setError] = useState('');
   const contrast = HEX.test(f.color) ? contrastOnWhite(f.color) : 0;
@@ -39,14 +38,14 @@ function ClubProfile() {
     const limit = toRappen(f.debtLimit);
     if (!cleanText(f.name) || !cleanText(f.shortName) || limit === null || !HEX.test(f.color)) { setError('Name, Kurzname, Farbe (#RRGGBB) und Schuldengrenze prüfen.'); return; }
     try {
-      await updateDoc(doc(db, `clubs/${clubId}`), { name: cleanText(f.name), shortName: cleanText(f.shortName).toLocaleUpperCase('de-CH'), color: f.color, twint: cleanText(f.twint), debtLimit: limit });
+      await updateDoc(doc(db, `clubs/${clubId}`), { name: cleanText(f.name), shortName: cleanText(f.shortName).toLocaleUpperCase('de-CH'), color: f.color, twint: cleanText(f.twint), debtLimit: limit, membershipFees: f.membershipFees, contact: cleanText(f.contact) });
       setInfo('Gespeichert.');
     } catch (e) { setError((e as Error).message); }
   }
   async function uploadLogo(file: File) {
     setInfo(''); setError('');
     try {
-      const path = await uploadFile(clubId, 'logo', file, user!.uid);
+      const path = await uploadFile(d.ctx, 'logo', file);
       await updateDoc(doc(db, `clubs/${clubId}`), { logoPath: path });
       setInfo('Logo gespeichert.');
     } catch (e) { setError(e instanceof UploadError ? e.message : (e as Error).message); }
@@ -65,6 +64,7 @@ function ClubProfile() {
         <label className="field">Schuldengrenze CHF<input disabled={ro} inputMode="decimal" value={f.debtLimit} onChange={(e) => setF({ ...f, debtLimit: e.target.value })} /></label>
       </div>
       <label className="field">TWINT-Nummer für Zahlungen<input disabled={ro} value={f.twint} onChange={(e) => setF({ ...f, twint: e.target.value })} /></label>
+      <label className="field">Kontakt für Fragen und Datenschutz<input disabled={ro} maxLength={120} placeholder="Name und E-Mail des Kassiers" value={f.contact} onChange={(e) => setF({ ...f, contact: e.target.value })} /></label>
       <div className="field"><span>Primärfarbe</span>
         <div className="row">
           {COLORS.map((c) => (
@@ -77,6 +77,8 @@ function ClubProfile() {
       {contrast > 0 && (contrast >= 4.5
         ? <span className="badge green">Kontrast {contrast.toFixed(1)} : 1 · gut lesbar</span>
         : <span className="badge red">Kontrast {contrast.toFixed(1)} : 1 · zu hell für weisse Schrift</span>)}
+      <label className="check"><input type="checkbox" disabled={ro} checked={f.membershipFees} onChange={(e) => setF({ ...f, membershipFees: e.target.checked })} />Mitgliederbeiträge verwalten</label>
+      <div className="muted text-small">Zeigt bei Zahlungen das Feld «davon Mitgliederbeitrag» und beim Mitglied die Beitragsbefreiung.</div>
       {error && <div className="error">{error}</div>}
       {info && <div className="notice">{info}</div>}
       {!ro && <button className="btn primary" onClick={save}>Speichern</button>}

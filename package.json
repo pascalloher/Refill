@@ -9,12 +9,15 @@
     "build": "tsc -p tsconfig.json && vite build",
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json",
-    "test:rules": "firebase emulators:exec --only firestore,storage --project demo-refill \"vitest run tests\"",
+    "test:rules": "firebase emulators:exec --only firestore,storage --project demo-refill \"vitest run --no-file-parallelism tests\"",
     "deploy": "npm run build && firebase deploy",
     "emulator": "firebase emulators:start --project demo-refill",
-    "check:utf8": "node scripts/check-utf8.mjs"
+    "check:utf8": "node scripts/check-utf8.mjs",
+    "test:unit": "vitest run tests/balanceSheet.test.ts",
+    "test:e2e": "firebase emulators:exec --only auth,firestore,storage --project demo-refill \"playwright test\""
   },
   "dependencies": {
+    "firebase": "^13.5.1",
     "qrcode": "^1.5.4",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
@@ -24,11 +27,11 @@
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^6.0.0",
+    "@playwright/test": "^1.66.1",
     "@types/qrcode": "^1.5.6",
     "@types/react": "^18.3.33",
     "@types/react-dom": "^18.3.7",
     "@vitejs/plugin-react": "^6.3.1",
-    "firebase": "^13.5.1",
     "firebase-tools": "^16.0.1",
     "typescript": "^7.1.2",
     "vite": "^8.4.4",

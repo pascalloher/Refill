@@ -1,8 +1,9 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { collection, doc, serverTimestamp, writeBatch } from 'firebase/firestore';
 import { auth, db } from '../lib/firebase';
 import { useSession } from '../lib/session';
+import { createClub } from '../lib/actions';
+import { useSubmit } from '../lib/submit';
 import { cleanText, isValidEmail, normalizeEmail } from '../lib/text';
 
 export default function Operator() {
@@ -13,29 +14,23 @@ export default function Operator() {
     lastName: '', firstName: '', email: auth.currentUser?.email ?? '',
     storage: 'Lager', pickup: 'Kühlschrank'
   });
-  const [error, setError] = useState('');
+  const { busy, error, setError, submit } = useSubmit();
   if (!operator) return <div className="app"><div className="app-content"><div className="notice">Nur für Betreiber.</div><Link to="/">Zurück</Link></div></div>;
 
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
 
   async function create(e: FormEvent) {
-    e.preventDefault(); setError('');
+    e.preventDefault();
     const clubId = cleanText(f.id).toLowerCase();
     if (!/^[a-z0-9-]{2,30}$/.test(clubId)) { setError('Kürzel für die Adresse: 2–30 Kleinbuchstaben, Ziffern oder Bindestriche.'); return; }
     const email = normalizeEmail(f.email);
     if (!isValidEmail(email)) { setError('Bitte eine gültige E-Mail-Adresse angeben.'); return; }
     const shortName = cleanText(f.shortName).toLocaleUpperCase('de-CH');
-    const base = `clubs/${clubId}`;
-    const batch = writeBatch(db);
-    batch.set(doc(db, base), { name: cleanText(f.name), shortName, color: f.color, debtLimit: 10000, undoMinutes: 5, createdAt: serverTimestamp() });
-    const memberRef = doc(collection(db, `${base}/members`));
-    batch.set(memberRef, { lastName: cleanText(f.lastName), firstName: cleanText(f.firstName), email, phone: '', role: 'treasurer', active: true, reference: `${shortName}-001`, feeExempt: false });
-    batch.set(doc(db, `${base}/access/${email}`), { email, memberId: memberRef.id, role: 'treasurer' });
-    const storageRef = doc(collection(db, `${base}/storageLocations`));
-    batch.set(storageRef, { name: cleanText(f.storage), active: true });
-    batch.set(doc(collection(db, `${base}/pickupLocations`)), { name: cleanText(f.pickup), active: true, storageLocationId: storageRef.id });
-    try { await batch.commit(); navigate(`/c/${clubId}/admin/settings`); }
-    catch (err) { setError((err as Error).message); }
+    const ok = await submit(() => createClub(db, {
+      id: clubId, name: cleanText(f.name), shortName, color: f.color, lastName: cleanText(f.lastName), firstName: cleanText(f.firstName),
+      email, storage: cleanText(f.storage), pickup: cleanText(f.pickup)
+    }));
+    if (ok) navigate(`/c/${clubId}/admin/settings`);
   }
 
   return (
@@ -61,7 +56,7 @@ export default function Operator() {
           <label className="field">Bezugsort<input required value={f.pickup} onChange={set('pickup')} /></label>
         </div>
         {error && <div className="error">{error}</div>}
-        <button className="btn primary full">Verein anlegen</button>
+        <button className="btn primary full" disabled={busy}>Verein anlegen</button>
         <Link className="btn full" to="/">Zurück</Link>
       </form>
     </div>

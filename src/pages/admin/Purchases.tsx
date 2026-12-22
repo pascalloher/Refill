@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react';
-import { collection, deleteDoc, doc, setDoc, writeBatch } from 'firebase/firestore';
+import { collection, doc } from 'firebase/firestore';
 import { getDownloadURL, ref } from 'firebase/storage';
 import { db, storage } from '../../lib/firebase';
-import { useClub, useSession } from '../../lib/session';
 import { uploadFile, UploadError } from '../../lib/upload';
+import { useSubmit } from '../../lib/submit';
 import { chf, isoToCh, todayIso, toRappen } from '../../lib/format';
-import { addCashEntry, addStockMovement } from '../../lib/actions';
-import type { Purchase, PurchaseItem } from '../../lib/types';
+import { ActionError, deletePurchaseDraft, postPurchase, reimbursePurchase, savePurchaseDraft } from '../../lib/actions';
+import { depositAmount, depositFor, hasDeposit, sumDeposit } from '../../lib/deposit';
+import type { DepositLine, Purchase, PurchaseItem } from '../../lib/types';
 import { Dialog, Table } from '../../components/ui';
+import { NumberInput } from '../../components/NumberInput';
 import { useAdminData } from './data';
 import { cleanText } from '../../lib/text';
 
@@ -18,19 +20,11 @@ const PAYMENT: [Purchase['paymentMethod'], string][] = [
 export default function Purchases() {
   const d = useAdminData();
   const [open, setOpen] = useState<Purchase | null>(null);
-  const [error, setError] = useState('');
+  const { busy, error, submit } = useSubmit();
 
   function create() {
     setOpen({ id: doc(collection(db, `${d.base}/purchases`)).id, date: todayIso(), supplier: '', total: 0, paymentMethod: 'clubCard', paidBy: '', items: [], receiptPath: null, status: 'draft', reimbursed: false });
   }
-  async function reimburse(p: Purchase) {
-    setError('');
-    const batch = writeBatch(db);
-    await addCashEntry(d.base, { date: todayIso(), note: `Rückerstattung Einkauf ${p.supplier} ${isoToCh(p.date)} an ${p.paidBy}`, amount: -p.total, type: 'expense' }, batch);
-    batch.update(doc(db, `${d.base}/purchases/${p.id}`), { reimbursed: true });
-    try { await batch.commit(); } catch (e) { setError((e as Error).message); }
-  }
-
   return (
     <>
       <div className="page-header">
@@ -53,7 +47,7 @@ export default function Purchases() {
                   {pending && <span className="badge blue" style={{ marginLeft: 6 }}>Rückerstattung offen</span>}
                 </td>
                 <td onClick={(e) => e.stopPropagation()}>
-                  {d.canEdit && pending && <button className="btn small" onClick={() => reimburse(p)}>Aus Kasse auszahlen</button>}
+                  {d.canEdit && pending && <button className="btn small" disabled={busy} onClick={() => submit(() => reimbursePurchase(d.ctx, p))}>Aus Kasse auszahlen</button>}
                 </td>
               </tr>
             );
@@ -68,17 +62,25 @@ export default function Purchases() {
 
 function PurchaseDialog({ initial, onClose }: { initial: Purchase; onClose: () => void }) {
   const d = useAdminData();
-  const { clubId } = useClub();
   const [p, setP] = useState<Purchase>(initial);
   const [amounts, setAmounts] = useState(initial.items.map((i) => chf(i.amount)));
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
+  const { busy, error, setError, submit } = useSubmit();
   const [receiptUrl, setReceiptUrl] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
-  const { user } = useSession();
   const locked = p.status !== 'draft' || !d.canEdit;
   const locations = d.storageLocations.filter((l) => l.active);
-  const total = p.items.reduce((a, i) => a + i.amount, 0);
+  const product = (id: string | null) => d.products.find((x) => x.id === id);
+  const draft = p.status === 'draft';
+  const deposits = draft ? p.items.map((i) => depositFor(product(i.productId), i.quantity)).filter((l): l is DepositLine => !!l) : p.deposits ?? [];
+  const returns = p.returns ?? [];
+  const depositTotal = sumDeposit(deposits) + sumDeposit(returns);
+  const total = p.items.reduce((a, i) => a + i.amount, 0) + depositTotal;
+  const returnable = d.products.filter(hasDeposit);
+
+  function setReturn(index: number, productId: string, bottles: number, crates: number) {
+    const line = { productId, bottles: -bottles, crates: -crates, amount: -depositAmount(product(productId)!, bottles, crates) };
+    setP((x) => ({ ...x, returns: (x.returns ?? []).map((r, i) => (i === index ? line : r)) }));
+  }
 
   useEffect(() => {
     if (!p.receiptPath) { setReceiptUrl(null); return; }
@@ -94,37 +96,23 @@ function PurchaseDialog({ initial, onClose }: { initial: Purchase; onClose: () =
 
   async function upload(file: File) {
     setError(''); setUploading(true);
-    try { const path = await uploadFile(clubId, 'receipt', file, user!.uid); setP({ ...p, receiptPath: path }); }
-    catch (e) { setError(e instanceof UploadError ? e.message : `Beleg konnte nicht hochgeladen werden: ${(e as Error).message}`); }
+    try { const path = await uploadFile(d.ctx, 'receipt', file); setP((x) => ({ ...x, receiptPath: path })); }
+    catch (e) { setError(e instanceof UploadError || e instanceof ActionError ? e.message : `Beleg konnte nicht hochgeladen werden: ${(e as Error).message}`); }
     finally { setUploading(false); }
   }
 
   async function save(post: boolean) {
     setError('');
-    const x: Purchase = { ...p, total, supplier: cleanText(p.supplier), paidBy: cleanText(p.paidBy), items: p.items.map((i) => ({ ...i, label: cleanText(i.label) })) };
-    if (!cleanText(x.supplier) || x.items.length === 0) { setError('Lieferant und mindestens eine Position angeben.'); return; }
+    if (p.items.some((_, i) => toRappen(amounts[i] || '0') === null)) { setError('Ein Betrag ist keine gültige Zahl.'); return; }
+    const x: Purchase = { ...p, total, deposits, returns, depositTotal, supplier: cleanText(p.supplier), paidBy: cleanText(p.paidBy), items: p.items.map((i) => ({ ...i, label: cleanText(i.label) })) };
+    if (!cleanText(x.supplier) || (x.items.length === 0 && returns.length === 0)) { setError('Lieferant und mindestens eine Position oder Rückgabe angeben.'); return; }
     if (x.paymentMethod === 'private' && !cleanText(x.paidBy)) { setError('Bitte angeben, wer privat bezahlt hat.'); return; }
     if (x.items.some((i) => i.productId && (!Number.isInteger(i.quantity) || !i.storageLocationId))) { setError('Produktpositionen brauchen eine ganze Menge und einen Lagerort.'); return; }
-    setBusy(true);
-    const { id, ...rest } = x;
-    try {
-      await setDoc(doc(db, `${d.base}/purchases/${id}`), rest);
-      if (post) {
-        const batch = writeBatch(db);
-        for (const i of x.items) {
-          if (i.productId && i.storageLocationId && i.quantity !== 0)
-            await addStockMovement(d.base, { type: 'purchase', productId: i.productId, storageLocationId: i.storageLocationId, quantity: i.quantity, reason: `${x.supplier} ${isoToCh(x.date)}`, purchaseId: id }, batch);
-        }
-        if (x.paymentMethod === 'cash') await addCashEntry(d.base, { date: x.date, note: `Einkauf ${x.supplier}`, amount: -x.total, type: 'expense' }, batch);
-        batch.update(doc(db, `${d.base}/purchases/${id}`), { status: 'posted' });
-        await batch.commit();
-      }
-      onClose();
-    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+    if (await submit(async () => (post ? postPurchase(d.ctx, x) : savePurchaseDraft(d.ctx, x)))) onClose();
   }
   async function discard() {
     if (!confirm('Diesen Entwurf löschen?')) return;
-    try { await deleteDoc(doc(db, `${d.base}/purchases/${p.id}`)); } finally { onClose(); }
+    if (await submit(() => deletePurchaseDraft(d.ctx, p.id))) onClose();
   }
 
   return (
@@ -163,23 +151,50 @@ function PurchaseDialog({ initial, onClose }: { initial: Purchase; onClose: () =
                 </label>
               ) : <div />
             ) : <label className="field">Bezeichnung<input disabled={locked} value={item.label} onChange={(e) => setItem(i, { label: e.target.value })} /></label>}
-            <label className="field">Menge (Stück, Rückgabe negativ)<input disabled={locked} inputMode="numeric" value={String(item.quantity)} onChange={(e) => setItem(i, { quantity: parseInt(e.target.value, 10) || 0 })} /></label>
-            <label className="field">Betrag CHF<input disabled={locked} inputMode="decimal" value={amounts[i] ?? ''}
+            <label className="field">Menge (Stück, Rückgabe negativ)<NumberInput disabled={locked} value={item.quantity} onChange={(n) => setItem(i, { quantity: n })} /></label>
+            <label className="field">{hasDeposit(product(item.productId)) ? 'Betrag ohne Depot CHF' : 'Betrag CHF'}<input disabled={locked} inputMode="decimal" value={amounts[i] ?? ''}
               onChange={(e) => { const next = [...amounts]; next[i] = e.target.value; setAmounts(next); setItem(i, { amount: toRappen(e.target.value) ?? 0 }); }} /></label>
           </div>
+          {draft && <DepositHint line={depositFor(product(item.productId), item.quantity)} />}
           {!locked && <button className="btn small" onClick={() => removeItem(i)}>Position entfernen</button>}
         </div>
       ))}
       {!locked && <button className="btn small" onClick={addItem}>Position hinzufügen</button>}
+      {(returnable.length > 0 || returns.length > 0) && <h2>Leergut zurückgegeben</h2>}
+      {returns.map((r, i) => (
+        <div key={i} className="card flat stack" style={{ gap: 8, padding: 12 }}>
+          <label className="field">Produkt
+            <select disabled={locked} value={r.productId} onChange={(e) => setReturn(i, e.target.value, -r.bottles, -r.crates)}>
+              {d.products.filter((x) => hasDeposit(x) || x.id === r.productId).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+            </select>
+          </label>
+          <div className="grid2">
+            <label className="field">Leere Flaschen<NumberInput disabled={locked} min={0} value={Math.abs(r.bottles)} onChange={(n) => setReturn(i, r.productId, n, Math.abs(r.crates))} /></label>
+            <label className="field">Leere Gebinde<NumberInput disabled={locked} min={0} value={Math.abs(r.crates)} onChange={(n) => setReturn(i, r.productId, Math.abs(r.bottles), n)} /></label>
+          </div>
+          <div className="row between"><span className="muted text-small">Gutschrift CHF {chf(Math.abs(r.amount))}</span>
+            {!locked && <button className="btn small" onClick={() => setP({ ...p, returns: returns.filter((_, j) => j !== i) })}>Rückgabe entfernen</button>}</div>
+        </div>
+      ))}
+      {!locked && returnable.length > 0 && (
+        <button className="btn small" onClick={() => setP({ ...p, returns: [...returns, { productId: returnable[0].id, bottles: 0, crates: 0, amount: 0 }] })}>Leergut hinzufügen</button>
+      )}
+      {depositTotal !== 0 && <div className="row between"><span>davon Depot</span><span className="num">CHF {chf(depositTotal)}</span></div>}
       <div className="row between" style={{ fontSize: 18 }}><span>Total</span><b className="num">CHF {chf(total)}</b></div>
       {error && <div className="error">{error}</div>}
       {!locked && (
         <div className="row" style={{ justifyContent: 'flex-end' }}>
           {initial.supplier && <button className="btn" onClick={discard}>Entwurf löschen</button>}
-          <button className="btn" disabled={busy} onClick={() => save(false)}>Als Entwurf speichern</button>
-          <button className="btn primary" disabled={busy} onClick={() => save(true)}>Freigeben und einlagern</button>
+          <button className="btn" disabled={busy || uploading} onClick={() => save(false)}>Als Entwurf speichern</button>
+          <button className="btn primary" disabled={busy || uploading} onClick={() => save(true)}>Freigeben und einlagern</button>
         </div>
       )}
     </Dialog>
   );
+}
+
+function DepositHint({ line }: { line: DepositLine | null }) {
+  if (!line) return null;
+  const parts = [line.bottles && `${line.bottles} Flaschen`, line.crates && `${line.crates} Gebinde`].filter(Boolean).join(', ');
+  return <div className="muted text-small">Depot CHF {chf(line.amount)} ({parts})</div>;
 }

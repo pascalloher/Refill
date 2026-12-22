@@ -11,8 +11,9 @@
 - React 18, TypeScript, Vite, PWA; Firebase Auth (E-Mail/Passwort, bestätigte E-Mail Pflicht), Firestore mit Offline-Cache, Storage, Hosting.
 - Mehrere Vereine: alle Daten unter `clubs/{clubId}`; Rollen in `clubs/{clubId}/access/{email}`; Betreiber in `operators/{uid}`. Datenmodell siehe README.
 - Beträge sind ganze Rappen (`number`, Integer). Anzeige mit `chf()`, Eingabe mit `toRappen()` aus `src/lib/format.ts`.
-- Buchungen (`transactions`, `stockMovements`, `cashBook`) sind unveränderlich. Korrekturen nur als Gegenbuchung; Storno hat die ID `reversal_<id>`.
-- Saldo, Bestand und Kassenbestand werden immer aus den Buchungen berechnet (`src/lib/calc.ts`), nie gespeichert.
+- Buchungen (`transactions`, `stockMovements`, `depositMovements`, `cashBook`) sind unveränderlich. Korrekturen nur als Gegenbuchung; Storno hat die ID `reversal_<id>`.
+- Depot gibt es nur zwischen Verein und Händler (`src/lib/deposit.ts`, `depositMovements`). Es zählt nicht als Aufwand; Mitglieder sehen es nicht.
+- Saldo, Bestand, Depot und Kassenbestand werden immer aus den Buchungen berechnet (`src/lib/calc.ts`), nie gespeichert.
 - Der App wird nie vertraut: jede neue Schreiboperation braucht eine passende Regel in `firestore.rules` bzw. `storage.rules` und Tests in `tests/firestore.rules.test.ts`.
 
 ## Darstellung
@@ -35,7 +36,9 @@ Höchste Datensicherheit und Datensparsamkeit haben Vorrang vor Komfort und Temp
 - Nur Daten speichern, die für die Getränkeabrechnung nötig sind. Kein Tracking, keine Analytics, keine Drittanbieter-Skripte, keine Fonts oder CDNs von Dritten.
 - Jedes Mitglied sieht nur die eigenen Daten; Kassier und Revisor nur ihren Verein. Lesezugriffe in den Regeln so eng wie möglich.
 - Keine personenbezogenen Daten in Logs, URLs, Dateinamen, Fehlermeldungen oder Exporten, die nicht nötig sind.
-- Daten in der Region `europe-west6` (Zürich).
+- Firestore und Storage in der Region `europe-west6` (Zürich). Die Anmeldung (Firebase Authentication) läuft nur in den USA; das steht so in der Datenschutzerklärung.
+- Ändert sich, welche Daten gespeichert werden, muss `src/pages/Privacy.tsx` im selben PR mit angepasst werden.
+- Helfer sehen nur Namen (`directory`), keine Kontaktdaten.
 
 **Sichere Umsetzung**
 - Der Client ist nicht vertrauenswürdig. Jede Prüfung, die zählt, gehört in `firestore.rules` / `storage.rules`, mit Positiv- und Negativtests. Standard ist «verweigern».
@@ -59,12 +62,19 @@ Höchste Datensicherheit und Datensparsamkeit haben Vorrang vor Komfort und Temp
 - Sicherheitsrelevante Änderungen (Regeln, Auth, CI, Abhängigkeiten) im PR klar ausweisen, damit Pascal sie gezielt prüfen kann.
 
 ## Updates und Version
-- PWA mit `registerType: 'autoUpdate'`; `src/lib/version.ts` prüft auf neue Versionen. Version, Commit und Buildzeit kommen aus `__BUILD__` (vite.config.ts) und `/version.json`.
+- PWA mit `registerType: 'prompt'`; `src/lib/version.ts` prüft auf neue Versionen und aktiviert sie beim Start oder im Leerlauf, nie während einer Eingabe oder in der Verwaltung. Version, Commit und Buildzeit kommen aus `__BUILD__` (vite.config.ts) und `/version.json`.
 - Alte App-Versionen laufen nach einem Deployment noch eine Weile weiter. Regeln und Datenmodell so ändern, dass die vorherige Version nicht kaputtgeht.
+
+## Schreiben und Regeln
+- Alle Firestore-Schreibzugriffe stehen in `src/lib/actions.ts`, nie direkt in Komponenten. Jede neue Funktion bekommt einen Test in `tests/actions.test.ts`, der sie gegen die echten Regeln ausführt.
+- Plattformgrenzen: Firestore-Regeln dürfen pro Batch höchstens 20 Dokumente nachschlagen (10 pro Operation), Storage-Regeln höchstens 2 Firestore-Dokumente pro Anfrage. Grosse Schreibvorgänge aufteilen und wiederholbar machen (feste IDs wie `carryover_<Stichtag>_<Mitglied>`).
+- In der Verwaltung immer über `useSubmit()` (`src/lib/submit.ts`) buchen: verhindert Doppelklicks und Buchungen ohne Verbindung. Nur das Erfassen von Konsum funktioniert offline.
+- Abmelden nur mit `signOutAndClear()`, damit der Offline-Speicher gelöscht wird.
+- Laufzeit-Abhängigkeiten (auch `firebase`) gehören in `dependencies`, sonst fehlen sie in der SBOM (`scripts/create-sbom.mjs`) und in `npm audit --omit=dev`.
 
 ## Prüfen
 - `npm run typecheck`, `npm run build` und `npm audit --audit-level=high`
-- `npm run test:rules` (Firestore-Emulator, braucht Java 25). Läuft auch in GitHub Actions.
+- `npm run test:unit` (schnell, ohne Emulator) und `npm run test:rules` (alle Tests mit Firestore- und Storage-Emulator, braucht Java 25). Läuft auch in GitHub Actions.
 
 ## Arbeitsweise und Releases
 - Nie direkt auf `main` pushen. Jede Änderung auf einem eigenen Branch mit Pull Request; gemergt wird nur von Pascal.

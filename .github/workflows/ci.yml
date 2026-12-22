@@ -49,6 +49,8 @@ jobs:
         run: npm audit --audit-level=high
       - name: Textdateien sind UTF-8
         run: npm run check:utf8
+      - name: SBOM vollständig
+        run: node scripts/create-sbom.mjs "$RUNNER_TEMP/sbom.json"
       - run: npm run typecheck
       - name: Sicherheitsregeln testen
         run: npm run test:rules
@@ -64,8 +66,47 @@ jobs:
           path: dist
           retention-days: 7
 
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: e2e-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      # SHA-256-Repository: actions/checkout funktioniert damit nicht
+      - name: Code holen
+        env:
+          TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://github.com/${{ github.repository }}"
+          AUTH=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          git -c http.extraheader="AUTHORIZATION: basic $AUTH" fetch -q --depth 1 origin "$SHA"
+          git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 25
+      - run: npm ci --ignore-scripts
+      - run: npx --no-install playwright install --with-deps chromium
+      - name: App im Browser gegen den Emulator testen
+        run: npm run test:e2e
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: e2e
+          path: |
+            e2e-screenshots
+            e2e-results
+          retention-days: 7
+
   preview:
-    needs: check
+    needs: [check, e2e]
     if: >-
       github.event_name == 'pull_request' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
@@ -120,7 +161,7 @@ jobs:
             --body "Vorschau: $URL (7 Tage gültig). Nur mit einem Testkonto im Testverein verwenden."
 
   release:
-    needs: check
+    needs: [check, e2e]
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -160,7 +201,7 @@ jobs:
           APP_VERSION: ${{ steps.version.outputs.version }}
         run: npm run build
       - name: SBOM (CycloneDX)
-        run: npm sbom --sbom-format cyclonedx --omit dev > "sbom-${{ steps.version.outputs.version }}.cdx.json"
+        run: node scripts/create-sbom.mjs "sbom-${{ steps.version.outputs.version }}.cdx.json"
       - id: auth
         uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
         if: vars.GCP_WIF_PROVIDER != ''

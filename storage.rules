@@ -12,26 +12,28 @@ service firebase.storage {
     function isOperator() {
       return request.auth != null && firestore.exists(/databases/(default)/documents/operators/$(request.auth.uid));
     }
-    function isTreasurer(c) { return (hasAccess(c) && role(c) == 'treasurer') || isOperator(); }
     function seesAll(c) { return (hasAccess(c) && role(c) in ['treasurer', 'auditor']) || isOperator(); }
-    // Nur Dateien, die vorher in Firestore unter uploads/{id} angemeldet wurden (Tageskontingent)
+    // Nur Dateien, die vorher in Firestore unter uploads/{id} angemeldet wurden (Tageskontingent).
+    // Anmelden dürfen laut firestore.rules nur Kassier und Betreiber. Die Rolle wird hier nicht nochmals
+    // gelesen, weil Storage-Regeln höchstens zwei Firestore-Dokumente pro Anfrage lesen dürfen.
     function announced(c, id, kind) {
       let u = firestore.get(/databases/(default)/documents/clubs/$(c)/uploads/$(id)).data;
       return u.kind == kind
         && u.createdBy == request.auth.uid
+        && request.time < u.createdAt + duration.value(1, 'h')
         && u.size == request.resource.size
         && u.contentType == request.resource.contentType;
     }
 
     match /clubs/{c}/logo/{id} {
       allow read: if hasAccess(c) || isOperator();
-      allow create: if isTreasurer(c) && resource == null
+      allow create: if request.auth != null && resource == null
         && request.resource.size <= 2 * 1024 * 1024 && announced(c, id, 'logo');
       allow update, delete: if false;
     }
     match /clubs/{c}/receipts/{id} {
       allow read: if seesAll(c);
-      allow create: if isTreasurer(c) && resource == null
+      allow create: if request.auth != null && resource == null
         && request.resource.size <= 10 * 1024 * 1024 && announced(c, id, 'receipt');
       allow update, delete: if false;
     }

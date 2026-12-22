@@ -1,13 +1,14 @@
-import { signOut } from 'firebase/auth';
+import { Link } from 'react-router-dom';
+import { signOutAndClear } from '../lib/signOut';
 import { where } from 'firebase/firestore';
-import { auth } from '../lib/firebase';
-import { useClub } from '../lib/session';
+import { useClub, useSession } from '../lib/session';
 import { useCollection, useDocument } from '../lib/hooks';
 import { chf, formatDayTitle, formatTime } from '../lib/format';
 import { balance, timeMs, withRunningBalance } from '../lib/calc';
 import type { Member, PickupLocation, Transaction } from '../lib/types';
 import AppNav from '../components/AppNav';
 import { VersionInfo } from '../components/VersionInfo';
+import { DeleteAccount } from '../components/DeleteAccount';
 import { ThemeSwitch } from '../components/ThemeSwitch';
 
 const METHOD: Record<string, string> = { twint: 'TWINT', cash: 'bar', bank: 'Bank' };
@@ -24,6 +25,7 @@ const label = (t: Transaction) => {
 
 export default function Account() {
   const { club, access, clubId } = useClub();
+  const { accesses, operator } = useSession();
   const base = `clubs/${clubId}`;
   const member = useDocument<Member>(access.memberId ? `${base}/members/${access.memberId}` : null).data;
   const txs = useCollection<Transaction>(access.memberId ? `${base}/transactions` : null, [where('memberId', '==', access.memberId)], access.memberId).data;
@@ -44,7 +46,7 @@ export default function Account() {
       <div className="app-content">
         <div className="row between">
           <h1>Mein Konto</h1>
-          <button className="btn small" onClick={() => signOut(auth)}>Abmelden</button>
+          <button className="btn small" onClick={() => signOutAndClear()}>Abmelden</button>
         </div>
         <div className="balance-card" style={{ flexDirection: 'column', alignItems: 'flex-start' }}>
           <div className="label">{open < 0 ? 'Guthaben' : 'Offener Betrag'}</div>
@@ -61,7 +63,7 @@ export default function Account() {
             <div className="card flat"><div className="muted text-small">Mitteilung</div><div style={{ fontWeight: 700 }}>{reference}</div></div>
           </div>
           {open > 0 && (
-            <button className="btn primary" onClick={() => navigator.clipboard?.writeText(chf(open).replace("'", ''))}>
+            <button className="btn primary" onClick={() => navigator.clipboard?.writeText(chf(open).replaceAll("'", ''))}>
               Betrag CHF {chf(open)} kopieren
             </button>
           )}
@@ -96,10 +98,17 @@ export default function Account() {
             </div>
           ))}
         </div>
+        {(accesses.length > 1 || operator) && <Link className="btn full" to="/">Verein wechseln</Link>}
         <section className="card stack" style={{ gap: 10 }}>
           <h2>Darstellung</h2>
           <ThemeSwitch />
           <div className="muted text-small">«Automatisch» folgt der Einstellung von Gerät und Browser. Die Wahl gilt nur auf diesem Gerät.</div>
+        </section>
+        <section className="card stack" style={{ gap: 10 }}>
+          <h2>Datenschutz</h2>
+          {club.contact && <div className="muted text-small">Kontakt deines Vereins: {club.contact}</div>}
+          <Link to="/privacy">Welche Daten gespeichert werden</Link>
+          <DeleteAccount openAmount={open} />
         </section>
         <div style={{ padding: '8px 4px' }}><VersionInfo /></div>
       </div>

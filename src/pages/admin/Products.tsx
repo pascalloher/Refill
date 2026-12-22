@@ -4,6 +4,7 @@ import { db } from '../../lib/firebase';
 import { chf, toRappen } from '../../lib/format';
 import type { Product } from '../../lib/types';
 import { Bottle, Dialog, Table, tint } from '../../components/ui';
+import { NumberInput } from '../../components/NumberInput';
 import { useAdminData } from './data';
 import { cleanText } from '../../lib/text';
 
@@ -42,13 +43,18 @@ function ProductDialog({ initial, onClose }: { initial: Product; onClose: () => 
   const d = useAdminData();
   const [p, setP] = useState(initial);
   const [price, setPrice] = useState(chf(initial.price));
+  const [bottle, setBottle] = useState(chf(initial.bottleDeposit ?? 0));
+  const [crate, setCrate] = useState(chf(initial.crateDeposit ?? 0));
   const [error, setError] = useState('');
   const locations = d.storageLocations.filter((l) => l.active);
   const categories = Array.from(new Set(['Bier/Saft', 'Mineral', ...d.products.map((x) => x.category)]));
   async function save() {
     const r = toRappen(price);
     if (!cleanText(p.name) || r === null || r < 0) { setError('Name und gültigen Preis angeben.'); return; }
-    const { id, ...rest } = { ...p, name: cleanText(p.name), price: r };
+    const bottleDeposit = toRappen(bottle || '0'), crateDeposit = toRappen(crate || '0');
+    if (bottleDeposit === null || bottleDeposit < 0 || crateDeposit === null || crateDeposit < 0) { setError('Das Depot ist kein gültiger Betrag.'); return; }
+    if (crateDeposit > 0 && !p.crateSize) { setError('Bitte angeben, wie viele Flaschen in ein Gebinde gehen.'); return; }
+    const { id, ...rest } = { ...p, name: cleanText(p.name), price: r, bottleDeposit, crateDeposit, crateSize: p.crateSize ?? 0 };
     try { await setDoc(doc(db, `${d.base}/products/${id}`), rest); onClose(); } catch (e) { setError((e as Error).message); }
   }
   const ro = !d.canEdit;
@@ -67,6 +73,13 @@ function ProductDialog({ initial, onClose }: { initial: Product; onClose: () => 
             style={{ width: 36, height: 36, borderRadius: '50%', background: c, border: 'none', cursor: 'pointer', boxShadow: p.color === c ? '0 0 0 3px var(--bg), 0 0 0 5px var(--text)' : 'none' }} />
         ))}</div>
       </div>
+      <h2>Depot beim Händler</h2>
+      <div className="grid2">
+        <label className="field">Pro Flasche CHF<input disabled={ro} inputMode="decimal" value={bottle} onChange={(e) => setBottle(e.target.value)} /></label>
+        <label className="field">Flaschen pro Gebinde<NumberInput disabled={ro} min={0} value={p.crateSize ?? 0} onChange={(n) => setP({ ...p, crateSize: n })} /></label>
+        <label className="field">Pro leeres Gebinde CHF<input disabled={ro} inputMode="decimal" value={crate} onChange={(e) => setCrate(e.target.value)} /></label>
+      </div>
+      <div className="muted text-small">0 bedeutet kein Depot. Mitglieder sehen und zahlen es nicht.</div>
       <h2>Mindestbestand</h2>
       <div className="grid2">
         {locations.map((l) => (

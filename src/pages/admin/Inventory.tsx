@@ -1,14 +1,16 @@
 import { useMemo, useState } from 'react';
-import { writeBatch } from 'firebase/firestore';
-import { db } from '../../lib/firebase';
 import { formatDate } from '../../lib/format';
 import { qty, stock, type StockMap } from '../../lib/calc';
-import { addStockMovement } from '../../lib/actions';
+import { adjustDeposit, adjustStock, recordStocktake, transferStock } from '../../lib/actions';
+import { useSubmit } from '../../lib/submit';
 import { Dialog, Table } from '../../components/ui';
+import { NumberInput } from '../../components/NumberInput';
+import { chf } from '../../lib/format';
+import { depositAmount, depositBalances, hasDeposit } from '../../lib/deposit';
 import { useAdminData } from './data';
 
 const REASONS = ['Bruch', 'Schwund', 'abgelaufen', 'Zählfehler', 'nicht erfasster Konsum', 'Anfangsbestand', 'Sonstiges'];
-type DialogKind = 'adjustment' | 'transfer' | 'stocktake' | null;
+type DialogKind = 'adjustment' | 'transfer' | 'stocktake' | 'deposit' | null;
 
 export default function Inventory() {
   const d = useAdminData();
@@ -18,6 +20,10 @@ export default function Inventory() {
   const products = d.products.filter((p) => p.active);
   const [dialog, setDialog] = useState<DialogKind>(null);
   const total = (productId: string) => locations.reduce((a, l) => a + qty(levels, productId, l.id), 0);
+  const deposits = useMemo(() => depositBalances(d.depositMovements), [d.depositMovements]);
+  const depositProducts = d.products.filter((p) => hasDeposit(p) || deposits.has(p.id));
+  const stockOf = (productId: string) => [...(levels.get(productId)?.values() ?? [])].reduce((a, n) => a + n, 0);
+  const depositTotal = [...deposits.values()].reduce((a, b) => a + b.amount, 0);
   const corrections = d.stockMovements.filter((m) => m.type === 'stocktake' || m.type === 'adjustment')
     .sort((a, b) => (b.createdAt?.toMillis() ?? 0) - (a.createdAt?.toMillis() ?? 0)).slice(0, 30);
 
@@ -52,6 +58,25 @@ export default function Inventory() {
           ))}
         </Table>
       </section>
+      {depositProducts.length > 0 && (
+        <section className="card stack">
+          <div className="row between"><h2>Leergut und Depot</h2>{d.canEdit && <button className="btn small" onClick={() => setDialog('deposit')}>Leergut anpassen</button>}</div>
+          <div className="muted text-small">Leere Flaschen = Flaschen mit Depot minus voller Bestand. Depot beim Händler: CHF {chf(depositTotal)}</div>
+          <Table head={['Produkt', 'Leere Flaschen', 'Gebinde', 'Depot CHF']} right={[1, 2, 3]}>
+            {depositProducts.map((p) => {
+              const b = deposits.get(p.id) ?? { bottles: 0, crates: 0, amount: 0 };
+              return (
+                <tr key={p.id}>
+                  <td><b>{p.name}</b></td>
+                  <td className="right num">{p.bottleDeposit ? b.bottles - stockOf(p.id) : '–'}</td>
+                  <td className="right num">{b.crates}</td>
+                  <td className="right num">{chf(b.amount)}</td>
+                </tr>
+              );
+            })}
+          </Table>
+        </section>
+      )}
       <section className="card stack">
         <h2>Korrekturen und Inventurdifferenzen</h2>
         <Table head={['Datum', ...(multiple ? ['Lagerort'] : []), 'Produkt', 'Menge', 'Grund']} right={[multiple ? 3 : 2]}>
@@ -67,10 +92,44 @@ export default function Inventory() {
         </Table>
         {corrections.length === 0 && <div className="empty">Noch keine Korrekturen.</div>}
       </section>
+      {dialog === 'deposit' && <DepositAdjustment onClose={() => setDialog(null)} levels={levels} />}
       {dialog === 'adjustment' && <Adjustment onClose={() => setDialog(null)} />}
       {dialog === 'transfer' && <Transfer onClose={() => setDialog(null)} levels={levels} />}
       {dialog === 'stocktake' && <Stocktake onClose={() => setDialog(null)} levels={levels} />}
     </>
+  );
+}
+
+function DepositAdjustment({ onClose, levels }: { onClose: () => void; levels: StockMap }) {
+  const d = useAdminData();
+  const products = d.products.filter(hasDeposit);
+  const [productId, setProductId] = useState(products[0]?.id ?? '');
+  const [empty, setEmpty] = useState(0);
+  const [crates, setCrates] = useState(0);
+  const { busy, error, setError, submit } = useSubmit();
+  const product = products.find((p) => p.id === productId);
+
+  async function save() {
+    if (!product) return;
+    const now = depositBalances(d.depositMovements).get(productId) ?? { bottles: 0, crates: 0, amount: 0 };
+    const full = [...(levels.get(productId)?.values() ?? [])].reduce((a, n) => a + n, 0);
+    const bottles = product.bottleDeposit ? empty + full - now.bottles : 0;
+    const line = { productId, bottles, crates: crates - now.crates, amount: depositAmount(product, product.bottleDeposit ? empty + full : 0, crates) - now.amount };
+    if (!line.bottles && !line.crates && !line.amount) { setError('Das entspricht schon dem aktuellen Stand.'); return; }
+    if (await submit(() => adjustDeposit(d.ctx, line, 'Leergut gezählt'))) onClose();
+  }
+
+  return (
+    <Dialog title="Leergut anpassen" onClose={onClose}>
+      <div className="muted text-small">Für den Anfangsbestand oder nach einer Zählung. Die vollen Flaschen rechnet die App aus dem Inventar dazu.</div>
+      <label className="field">Produkt<select value={productId} onChange={(e) => setProductId(e.target.value)}>{products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+      <div className="grid2">
+        <label className="field">Leere Flaschen gezählt<NumberInput min={0} value={empty} onChange={setEmpty} /></label>
+        <label className="field">Gebinde gezählt (voll und leer)<NumberInput min={0} value={crates} onChange={setCrates} /></label>
+      </div>
+      {error && <div className="error">{error}</div>}
+      <button className="btn primary" disabled={busy || !product} onClick={save}>Übernehmen</button>
+    </Dialog>
   );
 }
 
@@ -89,14 +148,11 @@ function ProductSelect({ value, onChange }: { value: string; onChange: (v: strin
 function Adjustment({ onClose }: { onClose: () => void }) {
   const d = useAdminData();
   const [f, setF] = useState({ productId: d.products[0]?.id ?? '', locationId: d.storageLocations.find((l) => l.active)?.id ?? '', quantity: '', reason: REASONS[0] });
-  const [error, setError] = useState('');
+  const { busy, error, setError, submit } = useSubmit();
   async function save() {
     const n = parseInt(f.quantity, 10);
     if (!n) { setError('Menge angeben, z. B. -3 oder 24.'); return; }
-    try {
-      await addStockMovement(d.base, { type: f.reason === 'Anfangsbestand' ? 'opening' : 'adjustment', productId: f.productId, storageLocationId: f.locationId, quantity: n, reason: f.reason });
-      onClose();
-    } catch (e) { setError((e as Error).message); }
+    if (await submit(() => adjustStock(d.ctx, f.productId, f.locationId, n, f.reason))) onClose();
   }
   return (
     <Dialog title="Korrektur buchen" onClose={onClose}>
@@ -107,7 +163,7 @@ function Adjustment({ onClose }: { onClose: () => void }) {
         <label className="field">Grund<select value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })}>{REASONS.map((r) => <option key={r}>{r}</option>)}</select></label>
       </div>
       {error && <div className="error">{error}</div>}
-      <button className="btn primary" onClick={save}>Buchen</button>
+      <button className="btn primary" disabled={busy} onClick={save}>Buchen</button>
     </Dialog>
   );
 }
@@ -116,15 +172,12 @@ function Transfer({ onClose, levels }: { onClose: () => void; levels: StockMap }
   const d = useAdminData();
   const locations = d.storageLocations.filter((l) => l.active);
   const [f, setF] = useState({ productId: d.products[0]?.id ?? '', from: locations[0]?.id ?? '', to: locations[1]?.id ?? '', quantity: '' });
-  const [error, setError] = useState('');
+  const { busy, error, setError, submit } = useSubmit();
   async function save() {
     const n = parseInt(f.quantity, 10);
     if (!n || n < 0 || f.from === f.to) { setError('Positive Menge und zwei verschiedene Orte angeben.'); return; }
-    const batch = writeBatch(db);
-    const fromName = locations.find((l) => l.id === f.from)!.name, toName = locations.find((l) => l.id === f.to)!.name;
-    await addStockMovement(d.base, { type: 'transfer', productId: f.productId, storageLocationId: f.from, quantity: -n, reason: `nach ${toName}` }, batch);
-    await addStockMovement(d.base, { type: 'transfer', productId: f.productId, storageLocationId: f.to, quantity: n, reason: `von ${fromName}` }, batch);
-    try { await batch.commit(); onClose(); } catch (e) { setError((e as Error).message); }
+    const from = locations.find((l) => l.id === f.from)!, to = locations.find((l) => l.id === f.to)!;
+    if (await submit(() => transferStock(d.ctx, f.productId, n, from, to))) onClose();
   }
   return (
     <Dialog title="Umlagerung" onClose={onClose}>
@@ -136,7 +189,7 @@ function Transfer({ onClose, levels }: { onClose: () => void; levels: StockMap }
       <div className="muted text-small">Im Ausgangsort vorhanden: {qty(levels, f.productId, f.from)}</div>
       <label className="field">Menge<input inputMode="numeric" value={f.quantity} onChange={(e) => setF({ ...f, quantity: e.target.value })} /></label>
       {error && <div className="error">{error}</div>}
-      <button className="btn primary" onClick={save}>Umlagern</button>
+      <button className="btn primary" disabled={busy} onClick={save}>Umlagern</button>
     </Dialog>
   );
 }
@@ -145,18 +198,13 @@ function Stocktake({ onClose, levels }: { onClose: () => void; levels: StockMap 
   const d = useAdminData();
   const [locationId, setLocationId] = useState(d.storageLocations.find((l) => l.active)?.id ?? '');
   const [counted, setCounted] = useState<Record<string, string>>({});
-  const [error, setError] = useState('');
+  const { busy, error, setError, submit } = useSubmit();
   const products = d.products.filter((p) => p.active);
   async function save() {
-    const batch = writeBatch(db);
-    let changes = 0;
-    for (const p of products) {
-      const t = counted[p.id];
-      if (t === undefined || t === '') continue;
-      const diff = (parseInt(t, 10) || 0) - qty(levels, p.id, locationId);
-      if (diff !== 0) { await addStockMovement(d.base, { type: 'stocktake', productId: p.id, storageLocationId: locationId, quantity: diff, reason: 'Inventurdifferenz' }, batch); changes++; }
-    }
-    try { if (changes) await batch.commit(); onClose(); } catch (e) { setError((e as Error).message); }
+    const entered = products.filter((p) => (counted[p.id] ?? '').trim() !== '');
+    if (entered.some((p) => !/^\d+$/.test(counted[p.id].trim()))) { setError('Bitte nur ganze Zahlen ab 0 eintragen.'); return; }
+    const differences = entered.map((p) => ({ productId: p.id, quantity: parseInt(counted[p.id], 10) - qty(levels, p.id, locationId) }));
+    if (await submit(() => recordStocktake(d.ctx, locationId, differences))) onClose();
   }
   return (
     <Dialog title="Inventur" onClose={onClose}>
@@ -172,7 +220,7 @@ function Stocktake({ onClose, levels }: { onClose: () => void; levels: StockMap 
         ))}
       </Table>
       {error && <div className="error">{error}</div>}
-      <button className="btn primary" onClick={save}>Inventur speichern</button>
+      <button className="btn primary" disabled={busy} onClick={save}>Inventur speichern</button>
     </Dialog>
   );
 }
