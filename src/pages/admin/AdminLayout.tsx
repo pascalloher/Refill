@@ -1,7 +1,7 @@
 import { NavLink, Navigate, Route, Routes } from 'react-router-dom';
 import { canSeeAdmin, useClub } from '../../lib/session';
 import { Logo } from '../../components/ui';
-import { VersionInfo } from '../../components/VersionInfo';
+import { UpdateNotice, VersionInfo } from '../../components/VersionInfo';
 import { ThemeSwitch } from '../../components/ThemeSwitch';
 import { AdminDataProvider, useAdminData } from './data';
 import Overview from './Overview';
@@ -25,6 +25,7 @@ function Content() {
   const { error } = useAdminData();
   return (
     <main className="content">
+      <UpdateNotice />
       {error && <div className="error">Daten konnten nicht geladen werden: {error}</div>}
       <Routes>
         <Route path="overview" element={<Overview />} />
@@ -39,6 +40,7 @@ function Content() {
         <Route path="settings" element={<Settings />} />
         <Route path="*" element={<Navigate to="overview" replace />} />
       </Routes>
+      <footer className="mobile-footer"><ThemeSwitch /><VersionInfo /></footer>
     </main>
   );
 }
