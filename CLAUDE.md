@@ -35,7 +35,9 @@ Höchste Datensicherheit und Datensparsamkeit haben Vorrang vor Komfort und Temp
 - Nur Daten speichern, die für die Getränkeabrechnung nötig sind. Kein Tracking, keine Analytics, keine Drittanbieter-Skripte, keine Fonts oder CDNs von Dritten.
 - Jedes Mitglied sieht nur die eigenen Daten; Kassier und Revisor nur ihren Verein. Lesezugriffe in den Regeln so eng wie möglich.
 - Keine personenbezogenen Daten in Logs, URLs, Dateinamen, Fehlermeldungen oder Exporten, die nicht nötig sind.
-- Daten in der Region `europe-west6` (Zürich).
+- Firestore und Storage in der Region `europe-west6` (Zürich). Die Anmeldung (Firebase Authentication) läuft nur in den USA; das steht so in der Datenschutzerklärung.
+- Ändert sich, welche Daten gespeichert werden, muss `src/pages/Privacy.tsx` im selben PR mit angepasst werden.
+- Helfer sehen nur Namen (`directory`), keine Kontaktdaten.
 
 **Sichere Umsetzung**
 - Der Client ist nicht vertrauenswürdig. Jede Prüfung, die zählt, gehört in `firestore.rules` / `storage.rules`, mit Positiv- und Negativtests. Standard ist «verweigern».

@@ -10,8 +10,10 @@ export async function signOutAndClear() {
   ]);
   if (!synced && !window.confirm('Es gibt Buchungen, die noch nicht übertragen sind. Sie werden erst übertragen, wenn du dich auf diesem Gerät wieder anmeldest. Trotzdem abmelden?')) return;
   await signOut(auth);
-  if (synced) {
-    try { await terminate(db); await clearIndexedDbPersistence(db); } catch { }
-  }
+  if (synced) await clearLocalData();
   window.location.replace('/');
+}
+
+export async function clearLocalData() {
+  try { await terminate(db); await clearIndexedDbPersistence(db); } catch { }
 }

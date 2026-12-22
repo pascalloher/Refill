@@ -1,10 +1,10 @@
-import { createContext, useContext, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, type ReactNode } from 'react';
 import { useCollection } from '../../lib/hooks';
 import { useClub, useSession } from '../../lib/session';
 import { db } from '../../lib/firebase';
-import type { Ctx } from '../../lib/actions';
+import { syncDirectory, type Ctx } from '../../lib/actions';
 import type {
-  CashEntry, HelperDay, Member, PickupLocation, Product, Purchase, StockMovement, StorageLocation, Transaction
+  CashEntry, DirectoryEntry, HelperDay, Member, PickupLocation, Product, Purchase, StockMovement, StorageLocation, Transaction
 } from '../../lib/types';
 import { compareText } from '../../lib/text';
 
@@ -40,6 +40,13 @@ export function AdminDataProvider({ children }: { children: ReactNode }) {
   const purchases = useCollection<Purchase>(`${base}/purchases`);
   const cashBook = useCollection<CashEntry>(`${base}/cashBook`);
   const helperDays = useCollection<HelperDay>(`${base}/helperDays`);
+  const directory = useCollection<DirectoryEntry>(`${base}/directory`);
+  const canEdit = access.role === 'treasurer';
+  const uid = user!.uid;
+  useEffect(() => {
+    if (!canEdit || members.loading || directory.loading || members.error || directory.error || !navigator.onLine) return;
+    syncDirectory({ db, base, uid }, members.data, directory.data).catch(() => {});
+  }, [canEdit, base, uid, members.data, directory.data]);
   const all = [members, products, storageLocations, pickupLocations, transactions, stockMovements, purchases, cashBook, helperDays];
   const value: AdminData = {
     members: [...members.data].sort((a, b) => compareText(a.lastName, b.lastName) || compareText(a.firstName, b.firstName)),
@@ -54,8 +61,8 @@ export function AdminDataProvider({ children }: { children: ReactNode }) {
     loading: all.some((x) => x.loading),
     error: all.find((x) => x.error)?.error ?? null,
     base,
-    ctx: { db, base, uid: user!.uid },
-    canEdit: access.role === 'treasurer'
+    ctx: { db, base, uid },
+    canEdit
   };
   return <AdminDataContext.Provider value={value}>{children}</AdminDataContext.Provider>;
 }

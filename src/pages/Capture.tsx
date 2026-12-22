@@ -7,7 +7,7 @@ import { useCollection } from '../lib/hooks';
 import { chf } from '../lib/format';
 import { balance } from '../lib/calc';
 import { bookConsumption, reverseConsumption, type ConsumptionData } from '../lib/actions';
-import type { HelperDay, Member, PickupLocation, Product, Transaction } from '../lib/types';
+import type { DirectoryEntry, HelperDay, PickupLocation, Product, Transaction } from '../lib/types';
 import { Bottle, Logo, tint } from '../components/ui';
 import AppNav from '../components/AppNav';
 import { compareText } from '../lib/text';
@@ -25,7 +25,7 @@ export default function Capture() {
   const now = useMemo(() => Timestamp.now(), []);
   const helperDays = useCollection<HelperDay>(`${base}/helperDays`, [where('end', '>=', now)], 'open').data;
   const isHelper = access.role === 'helper' || access.role === 'treasurer';
-  const members = useCollection<Member>(isHelper ? `${base}/members` : null, [where('active', '==', true)], 'active').data;
+  const members = useCollection<DirectoryEntry>(isHelper ? `${base}/${access.role === 'helper' ? 'directory' : 'members'}` : null, [where('active', '==', true)], 'active').data;
 
   const [memberId, setMemberId] = useState(access.memberId);
   const canSeeBalance = memberId === access.memberId || access.role === 'treasurer';

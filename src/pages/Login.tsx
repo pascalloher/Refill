@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
 import {
   createUserWithEmailAndPassword, sendEmailVerification, sendPasswordResetEmail, signInWithEmailAndPassword
 } from 'firebase/auth';
@@ -77,7 +78,7 @@ export default function Login() {
           {mode !== 'reset' && <button type="button" className="btn small" onClick={() => setMode('reset')}>Passwort vergessen</button>}
         </div>
       </form>
-      <div style={{ marginTop: 24, textAlign: 'center' }}><VersionInfo /></div>
+      <div style={{ marginTop: 24, textAlign: 'center' }}><Link to="/privacy">Datenschutz</Link><VersionInfo /></div>
     </div>
   );
 }

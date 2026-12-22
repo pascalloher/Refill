@@ -12,6 +12,7 @@ export interface Club {
   debtLimit?: number;
   undoMinutes?: number;
   membershipFees?: boolean;
+  contact?: string;
 }
 
 export interface Access { email: string; memberId: string; role: Role; }
@@ -27,6 +28,8 @@ export interface Member {
   reference: string;
   feeExempt: boolean;
 }
+
+export type DirectoryEntry = Pick<Member, 'id' | 'lastName' | 'firstName' | 'active'>;
 
 export interface Product {
   id: string;

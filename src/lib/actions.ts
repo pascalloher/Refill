@@ -3,7 +3,7 @@ import {
 } from 'firebase/firestore';
 import { isoToCh, todayIso } from './format';
 import { UPLOAD_LIMITS, type UploadKind } from './limits';
-import type { CashEntryType, HelperDay, Member, PaymentMethod, PickupLocation, Product, Purchase, StockMovementType } from './types';
+import type { CashEntryType, DirectoryEntry, HelperDay, Member, PaymentMethod, PickupLocation, Product, Purchase, StockMovementType } from './types';
 
 export interface Ctx { db: Firestore; base: string; uid: string; }
 
@@ -92,10 +92,36 @@ export function recordCash(ctx: Ctx, entry: CashInput) {
   return batch.commit();
 }
 
+type Name = Pick<Member, 'lastName' | 'firstName' | 'active'>;
+const nameOf = ({ lastName, firstName, active }: Name): Name => ({ lastName, firstName, active });
+function putDirectory(ctx: Ctx, batch: WriteBatch, id: string, member: Name) {
+  batch.set(doc(ctx.db, `${ctx.base}/directory/${id}`), nameOf(member));
+}
+
+// Legt fehlende oder veraltete Einträge im Namensverzeichnis an
+export async function syncDirectory(ctx: Ctx, members: Member[], directory: DirectoryEntry[]) {
+  const known = new Map(directory.map((d) => [d.id, JSON.stringify(nameOf(d))]));
+  for (const part of chunks(members.filter((m) => known.get(m.id) !== JSON.stringify(nameOf(m))), 100)) {
+    const batch = writeBatch(ctx.db);
+    for (const m of part) putDirectory(ctx, batch, m.id, m);
+    await batch.commit();
+  }
+}
+
+export async function removeOwnAccess(db: Firestore, email: string, accesses: { clubId: string; memberId: string }[]) {
+  for (const a of accesses) {
+    const batch = writeBatch(db);
+    batch.update(doc(db, `clubs/${a.clubId}/members/${a.memberId}`), { email: '', phone: '' });
+    batch.delete(doc(db, `clubs/${a.clubId}/access/${email}`));
+    await batch.commit();
+  }
+}
+
 export function saveMember(ctx: Ctx, member: Omit<Member, 'id'>, id: string | undefined, previousEmail: string) {
   const batch = writeBatch(ctx.db);
   const ref = id ? doc(ctx.db, `${ctx.base}/members/${id}`) : newRef(ctx, 'members');
   batch.set(ref, member);
+  putDirectory(ctx, batch, ref.id, member);
   if (previousEmail && (previousEmail !== member.email || !member.active)) batch.delete(doc(ctx.db, `${ctx.base}/access/${previousEmail}`));
   if (member.email && member.active) {
     batch.set(doc(ctx.db, `${ctx.base}/access/${member.email}`), { email: member.email, memberId: ref.id, role: member.role });
@@ -122,6 +148,7 @@ export async function importBalances(ctx: Ctx, entries: ImportEntry[], cutoff: s
           lastName: e.lastName, firstName: e.firstName, email: e.email, phone: '', role: 'member', active: true,
           reference: `${shortName}-${String(counter).padStart(3, '0')}`, feeExempt: false
         });
+        putDirectory(ctx, batch, id, { lastName: e.lastName, firstName: e.firstName, active: true });
         if (e.email) batch.set(doc(ctx.db, `${ctx.base}/access/${e.email}`), { email: e.email, memberId: id, role: 'member' });
         ops += 1;
       } else if (e.email && !e.existing.email && e.existing.active) {
@@ -236,6 +263,7 @@ export function createClub(db: Firestore, c: NewClub) {
     lastName: c.lastName, firstName: c.firstName, email: c.email, phone: '', role: 'treasurer', active: true,
     reference: `${c.shortName}-001`, feeExempt: false
   });
+  putDirectory(ctx, batch, memberRef.id, { lastName: c.lastName, firstName: c.firstName, active: true });
   batch.set(doc(db, `${ctx.base}/access/${c.email}`), { email: c.email, memberId: memberRef.id, role: 'treasurer' });
   const storageRef = newRef(ctx, 'storageLocations');
   batch.set(storageRef, { name: c.storage, active: true });

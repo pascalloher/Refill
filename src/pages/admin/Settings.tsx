@@ -28,7 +28,7 @@ export default function Settings() {
 function ClubProfile() {
   const { club, clubId } = useClub();
   const d = useAdminData();
-  const [f, setF] = useState({ name: club.name, shortName: club.shortName, color: club.color, twint: club.twint ?? '', debtLimit: chf(club.debtLimit ?? 0), membershipFees: !!club.membershipFees });
+  const [f, setF] = useState({ name: club.name, shortName: club.shortName, color: club.color, twint: club.twint ?? '', debtLimit: chf(club.debtLimit ?? 0), membershipFees: !!club.membershipFees, contact: club.contact ?? '' });
   const [info, setInfo] = useState('');
   const [error, setError] = useState('');
   const contrast = HEX.test(f.color) ? contrastOnWhite(f.color) : 0;
@@ -38,7 +38,7 @@ function ClubProfile() {
     const limit = toRappen(f.debtLimit);
     if (!cleanText(f.name) || !cleanText(f.shortName) || limit === null || !HEX.test(f.color)) { setError('Name, Kurzname, Farbe (#RRGGBB) und Schuldengrenze prüfen.'); return; }
     try {
-      await updateDoc(doc(db, `clubs/${clubId}`), { name: cleanText(f.name), shortName: cleanText(f.shortName).toLocaleUpperCase('de-CH'), color: f.color, twint: cleanText(f.twint), debtLimit: limit, membershipFees: f.membershipFees });
+      await updateDoc(doc(db, `clubs/${clubId}`), { name: cleanText(f.name), shortName: cleanText(f.shortName).toLocaleUpperCase('de-CH'), color: f.color, twint: cleanText(f.twint), debtLimit: limit, membershipFees: f.membershipFees, contact: cleanText(f.contact) });
       setInfo('Gespeichert.');
     } catch (e) { setError((e as Error).message); }
   }
@@ -64,6 +64,7 @@ function ClubProfile() {
         <label className="field">Schuldengrenze CHF<input disabled={ro} inputMode="decimal" value={f.debtLimit} onChange={(e) => setF({ ...f, debtLimit: e.target.value })} /></label>
       </div>
       <label className="field">TWINT-Nummer für Zahlungen<input disabled={ro} value={f.twint} onChange={(e) => setF({ ...f, twint: e.target.value })} /></label>
+      <label className="field">Kontakt für Fragen und Datenschutz<input disabled={ro} maxLength={120} placeholder="Name und E-Mail des Kassiers" value={f.contact} onChange={(e) => setF({ ...f, contact: e.target.value })} /></label>
       <div className="field"><span>Primärfarbe</span>
         <div className="row">
           {COLORS.map((c) => (
