@@ -3,6 +3,7 @@ import writeXlsxFile from 'write-excel-file/browser';
 import { useClub } from '../../lib/session';
 import { chf, formatDate, todayIso } from '../../lib/format';
 import { balancesByMember, qty, stock, timeMs } from '../../lib/calc';
+import { purchaseCost } from '../../lib/deposit';
 import { Kpi, Table } from '../../components/ui';
 import { memberName, useAdminData } from './data';
 
@@ -21,7 +22,8 @@ export default function Reports() {
   const consumption = d.transactions.filter((t) => (t.type === 'consumption' || t.type === 'reversal') && inYear(timeMs(t))).reduce((a, t) => a + t.amount, 0);
   const helper = d.transactions.filter((t) => t.helperDayId && inYear(timeMs(t))).reduce((a, t) => a + (t.price ?? 0) * (t.quantity ?? 0), 0);
   const payments = d.transactions.filter((t) => t.type === 'payment' && (t.date ?? '').startsWith(String(year))).reduce((a, t) => a - t.amount, 0);
-  const purchases = d.purchases.filter((p) => p.status === 'posted' && p.date.startsWith(String(year))).reduce((a, p) => a + p.total, 0);
+  const purchases = d.purchases.filter((p) => p.status === 'posted' && p.date.startsWith(String(year))).reduce((a, p) => a + purchaseCost(p), 0);
+  const deposit = d.depositMovements.reduce((a, m) => a + m.amount, 0);
   const balances = balancesByMember(d.transactions);
   const outstanding = [...balances.values()].reduce((a, b) => a + b, 0);
 
@@ -58,7 +60,7 @@ export default function Reports() {
       <div className="kpis">
         <Kpi dark title={`Konsum ${year}`} value={`CHF ${chf(consumption)}`} text="verrechnet an Mitglieder" />
         <Kpi title="Zahlungen" value={`CHF ${chf(payments)}`} text="Getränkeanteil" />
-        <Kpi title="Einkäufe" value={`CHF ${chf(purchases)}`} text="verbucht" />
+        <Kpi title="Einkäufe" value={`CHF ${chf(purchases)}`} text="ohne Depot" />
         <Kpi title="Helfertage" value={`CHF ${chf(helper)}`} text="offeriert vom Verein" />
       </div>
       <div className="columns">
@@ -66,9 +68,10 @@ export default function Reports() {
           <h2>Jahresrechnung {year}</h2>
           <Table head={['Position', 'CHF']} right={[1]}>
             <tr><td>Konsum verrechnet</td><td className="right num">{chf(consumption)}</td></tr>
-            <tr><td>Einkäufe</td><td className="right num">{chf(-purchases)}</td></tr>
+            <tr><td>Einkäufe (ohne Depot)</td><td className="right num">{chf(-purchases)}</td></tr>
             <tr><td><b>Ergebnis Getränkekasse</b></td><td className="right num"><b>{chf(consumption - purchases)}</b></td></tr>
             <tr><td>Getränke offeriert an Helfertagen (Kosten Verein)</td><td className="right num">{chf(helper)}</td></tr>
+            <tr><td>Depot beim Händler heute</td><td className="right num">{chf(deposit)}</td></tr>
             <tr><td>Ausstehende Salden heute (alle Jahre)</td><td className="right num">{chf(outstanding)}</td></tr>
           </Table>
         </section>

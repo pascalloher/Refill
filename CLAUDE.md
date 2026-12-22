@@ -11,8 +11,9 @@
 - React 18, TypeScript, Vite, PWA; Firebase Auth (E-Mail/Passwort, bestätigte E-Mail Pflicht), Firestore mit Offline-Cache, Storage, Hosting.
 - Mehrere Vereine: alle Daten unter `clubs/{clubId}`; Rollen in `clubs/{clubId}/access/{email}`; Betreiber in `operators/{uid}`. Datenmodell siehe README.
 - Beträge sind ganze Rappen (`number`, Integer). Anzeige mit `chf()`, Eingabe mit `toRappen()` aus `src/lib/format.ts`.
-- Buchungen (`transactions`, `stockMovements`, `cashBook`) sind unveränderlich. Korrekturen nur als Gegenbuchung; Storno hat die ID `reversal_<id>`.
-- Saldo, Bestand und Kassenbestand werden immer aus den Buchungen berechnet (`src/lib/calc.ts`), nie gespeichert.
+- Buchungen (`transactions`, `stockMovements`, `depositMovements`, `cashBook`) sind unveränderlich. Korrekturen nur als Gegenbuchung; Storno hat die ID `reversal_<id>`.
+- Depot gibt es nur zwischen Verein und Händler (`src/lib/deposit.ts`, `depositMovements`). Es zählt nicht als Aufwand; Mitglieder sehen es nicht.
+- Saldo, Bestand, Depot und Kassenbestand werden immer aus den Buchungen berechnet (`src/lib/calc.ts`), nie gespeichert.
 - Der App wird nie vertraut: jede neue Schreiboperation braucht eine passende Regel in `firestore.rules` bzw. `storage.rules` und Tests in `tests/firestore.rules.test.ts`.
 
 ## Darstellung

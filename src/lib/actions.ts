@@ -3,7 +3,7 @@ import {
 } from 'firebase/firestore';
 import { isoToCh, todayIso } from './format';
 import { UPLOAD_LIMITS, type UploadKind } from './limits';
-import type { CashEntryType, DirectoryEntry, HelperDay, Member, PaymentMethod, PickupLocation, Product, Purchase, StockMovementType } from './types';
+import type { CashEntryType, DepositLine, DepositMovementType, DirectoryEntry, HelperDay, Member, PaymentMethod, PickupLocation, Product, Purchase, StockMovementType } from './types';
 
 export interface Ctx { db: Firestore; base: string; uid: string; }
 
@@ -43,6 +43,20 @@ function putCash(ctx: Ctx, batch: WriteBatch, entry: CashInput) {
 function putStock(ctx: Ctx, batch: WriteBatch, entry: StockEntry, id?: string) {
   const ref = id ? doc(ctx.db, `${ctx.base}/stockMovements/${id}`) : newRef(ctx, 'stockMovements');
   batch.set(ref, { ...entry, reason: short(entry.reason), ...stamp(ctx) });
+}
+
+function putDeposit(ctx: Ctx, batch: WriteBatch, type: DepositMovementType, line: DepositLine, reason: string, purchaseId?: string) {
+  const ref = purchaseId ? doc(ctx.db, `${ctx.base}/depositMovements/${type}_${purchaseId}_${line.productId}`) : newRef(ctx, 'depositMovements');
+  batch.set(ref, { ...line, type, reason: short(reason), ...(purchaseId ? { purchaseId } : {}), ...stamp(ctx) });
+}
+
+function mergeDeposits(lines: DepositLine[]): DepositLine[] {
+  const merged = new Map<string, DepositLine>();
+  for (const l of lines) {
+    const m = merged.get(l.productId) ?? { productId: l.productId, bottles: 0, crates: 0, amount: 0 };
+    merged.set(l.productId, { ...m, bottles: m.bottles + l.bottles, crates: m.crates + l.crates, amount: m.amount + l.amount });
+  }
+  return [...merged.values()].filter((l) => l.bottles || l.crates || l.amount);
 }
 
 export interface ConsumptionData {
@@ -182,7 +196,10 @@ export function postPurchase(ctx: Ctx, purchase: Purchase) {
     entry.quantity += i.quantity;
     totals.set(key, entry);
   }
-  const lookups = new Set([...totals.values()].flatMap((t) => [t.productId, t.storageLocationId]));
+  const deposits = mergeDeposits(purchase.deposits ?? []), returns = mergeDeposits(purchase.returns ?? []);
+  const lookups = new Set([
+    ...[...totals.values()].flatMap((t) => [t.productId, t.storageLocationId]), ...[...deposits, ...returns].map((l) => l.productId)
+  ]);
   if (lookups.size > MAX_LOOKUPS_PER_BATCH) {
     throw new ActionError('Der Einkauf enthält zu viele verschiedene Produkte. Bitte auf zwei Einkäufe aufteilen.');
   }
@@ -192,6 +209,9 @@ export function postPurchase(ctx: Ctx, purchase: Purchase) {
     if (t.quantity === 0) continue;
     putStock(ctx, batch, { type: 'purchase', ...t, reason: `${purchase.supplier} ${isoToCh(purchase.date)}`, purchaseId: id }, `purchase_${id}_${key}`);
   }
+  const reason = `${purchase.supplier} ${isoToCh(purchase.date)}`;
+  for (const l of deposits) putDeposit(ctx, batch, 'purchase', l, reason, id);
+  for (const l of returns) putDeposit(ctx, batch, 'return', l, reason, id);
   if (purchase.paymentMethod === 'cash' && purchase.total !== 0) {
     putCash(ctx, batch, { date: purchase.date, note: `Einkauf ${purchase.supplier}`, amount: -purchase.total, type: 'expense' });
   }
@@ -213,6 +233,12 @@ export const deletePurchaseDraft = (ctx: Ctx, id: string) => deleteDoc(doc(ctx.d
 export function adjustStock(ctx: Ctx, productId: string, storageLocationId: string, quantity: number, reason: string) {
   const batch = writeBatch(ctx.db);
   putStock(ctx, batch, { type: reason === 'Anfangsbestand' ? 'opening' : 'adjustment', productId, storageLocationId, quantity, reason });
+  return batch.commit();
+}
+
+export function adjustDeposit(ctx: Ctx, line: DepositLine, reason: string) {
+  const batch = writeBatch(ctx.db);
+  putDeposit(ctx, batch, 'adjustment', line, reason);
   return batch.commit();
 }
 

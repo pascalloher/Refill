@@ -27,6 +27,33 @@ test('Einkauf verbuchen erhöht das Inventar', async ({ page }) => {
   await expect(page.getByRole('row', { name: /Quöllfrisch/ })).toContainText('24');
 });
 
+test('Depot: beim Einkauf berechnet, bei der Rückgabe gutgeschrieben', async ({ page }) => {
+  await signIn(page, 'kurt');
+  await page.goto('/c/mfgo/admin/products');
+  await page.getByRole('row', { name: /Quöllfrisch/ }).click();
+  await page.getByLabel('Pro Flasche CHF').fill('0.30');
+  await page.getByLabel('Flaschen pro Gebinde').fill('24');
+  await page.getByLabel('Pro leeres Gebinde CHF').fill('5');
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.locator('.dialog')).toHaveCount(0);
+  await page.goto('/c/mfgo/admin/purchases');
+  await page.getByRole('button', { name: 'Einkauf erfassen' }).click();
+  await page.getByLabel('Lieferant').fill('Landi');
+  await page.getByRole('button', { name: 'Position hinzufügen' }).click();
+  await page.getByLabel(/^Menge/).fill('48');
+  await page.getByLabel('Betrag ohne Depot CHF').fill('60');
+  await expect(page.getByText('Depot CHF 24.40 (48 Flaschen, 2 Gebinde)')).toBeVisible();
+  await page.getByRole('button', { name: 'Leergut hinzufügen' }).click();
+  await page.getByLabel('Leere Flaschen').fill('20');
+  await page.getByLabel('Leere Gebinde').fill('1');
+  await expect(page.getByText('Gutschrift CHF 11.00')).toBeVisible();
+  await expect(page.locator('.dialog')).toContainText('CHF 73.40');
+  await page.getByRole('button', { name: 'Freigeben und einlagern' }).click();
+  await expect(page.getByText('verbucht', { exact: true })).toBeVisible();
+  await page.goto('/c/mfgo/admin/inventory');
+  await expect(page.getByText('Depot beim Händler: CHF 13.40')).toBeVisible();
+});
+
 test('Mitgliederbeiträge einschalten', async ({ page }) => {
   await signIn(page, 'kurt');
   await page.goto('/c/mfgo/admin/settings');

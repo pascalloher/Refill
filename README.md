@@ -156,12 +156,13 @@ clubs/{clubId}                     name, shortName, color, logoPath, twint, debt
   access/{email}                   email, memberId, role (member|helper|treasurer|auditor)   – wer sich anmelden darf
   members/{id}                     lastName, firstName, email, phone, role, active, reference, feeExempt
   directory/{memberId}             lastName, firstName, active   – für Helfer, ohne Kontaktdaten
-  products/{id}                    name, category, price (Rappen), color, active, sortOrder, unit, minStock{storageLocationId: n}
+  products/{id}                    name, category, price (Rappen), color, active, sortOrder, unit, minStock{storageLocationId: n}, bottleDeposit, crateSize, crateDeposit
   storageLocations/{id}            name, active
   pickupLocations/{id}             name, active, storageLocationId
   helperDays/{id}                  occasion, start, end, message
   transactions/{id}                type (consumption|reversal|payment|carryover|adjustment), memberId, amount (Rappen, > 0 = offen) …
   stockMovements/{id}              type (purchase|adjustment|transfer|stocktake|opening), productId, storageLocationId, quantity
+  depositMovements/{id}            type (purchase|return|adjustment), productId, bottles, crates, amount (> 0 = beim Händler hinterlegt)
   purchases/{id}                   date, supplier, total, paymentMethod (clubCard|cash|private), items[], receiptPath, status (draft|posted)
   cashBook/{id}                    date, note, amount, type (income|expense|withdrawal|deposit|difference|opening)
 ```

@@ -4,7 +4,7 @@ import { useClub, useSession } from '../../lib/session';
 import { db } from '../../lib/firebase';
 import { syncDirectory, type Ctx } from '../../lib/actions';
 import type {
-  CashEntry, DirectoryEntry, HelperDay, Member, PickupLocation, Product, Purchase, StockMovement, StorageLocation, Transaction
+  CashEntry, DepositMovement, DirectoryEntry, HelperDay, Member, PickupLocation, Product, Purchase, StockMovement, StorageLocation, Transaction
 } from '../../lib/types';
 import { compareText } from '../../lib/text';
 
@@ -15,6 +15,7 @@ export interface AdminData {
   pickupLocations: PickupLocation[];
   transactions: Transaction[];
   stockMovements: StockMovement[];
+  depositMovements: DepositMovement[];
   purchases: Purchase[];
   cashBook: CashEntry[];
   helperDays: HelperDay[];
@@ -37,6 +38,7 @@ export function AdminDataProvider({ children }: { children: ReactNode }) {
   const pickupLocations = useCollection<PickupLocation>(`${base}/pickupLocations`);
   const transactions = useCollection<Transaction>(`${base}/transactions`);
   const stockMovements = useCollection<StockMovement>(`${base}/stockMovements`);
+  const depositMovements = useCollection<DepositMovement>(`${base}/depositMovements`);
   const purchases = useCollection<Purchase>(`${base}/purchases`);
   const cashBook = useCollection<CashEntry>(`${base}/cashBook`);
   const helperDays = useCollection<HelperDay>(`${base}/helperDays`);
@@ -47,7 +49,7 @@ export function AdminDataProvider({ children }: { children: ReactNode }) {
     if (!canEdit || members.loading || directory.loading || members.error || directory.error || !navigator.onLine) return;
     syncDirectory({ db, base, uid }, members.data, directory.data).catch(() => {});
   }, [canEdit, base, uid, members.data, directory.data]);
-  const all = [members, products, storageLocations, pickupLocations, transactions, stockMovements, purchases, cashBook, helperDays];
+  const all = [members, products, storageLocations, pickupLocations, transactions, stockMovements, depositMovements, purchases, cashBook, helperDays];
   const value: AdminData = {
     members: [...members.data].sort((a, b) => compareText(a.lastName, b.lastName) || compareText(a.firstName, b.firstName)),
     products: [...products.data].sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || compareText(a.name, b.name)),
@@ -55,6 +57,7 @@ export function AdminDataProvider({ children }: { children: ReactNode }) {
     pickupLocations: pickupLocations.data,
     transactions: transactions.data,
     stockMovements: stockMovements.data,
+    depositMovements: depositMovements.data,
     purchases: [...purchases.data].sort((a, b) => b.date.localeCompare(a.date)),
     cashBook: [...cashBook.data].sort((a, b) => b.date.localeCompare(a.date) || (b.createdAt?.toMillis() ?? 0) - (a.createdAt?.toMillis() ?? 0)),
     helperDays: [...helperDays.data].sort((a, b) => b.start.toMillis() - a.start.toMillis()),

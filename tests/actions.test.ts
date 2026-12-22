@@ -4,12 +4,13 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { assertFails, initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/rules-unit-testing';
 import { collection, deleteDoc, doc, getDoc, getDocs, setDoc, Timestamp, updateDoc, type Firestore } from 'firebase/firestore';
 import {
-  ActionError, adjustStock, announceUpload, bookConsumption, carryoverId, createClub, deletePurchaseDraft, importBalances, postPurchase,
+  ActionError, adjustDeposit, adjustStock, announceUpload, bookConsumption, carryoverId, createClub, deletePurchaseDraft, importBalances, postPurchase,
   recordAdjustment, recordCash, recordPayment, recordStocktake, reimbursePurchase, removeOwnAccess, reverseConsumption, saveMember, savePurchaseDraft,
   syncDirectory, transferStock, type Ctx, type ImportEntry
 } from '../src/lib/actions';
 import { stock, qty } from '../src/lib/calc';
-import type { DirectoryEntry, HelperDay, Member, PickupLocation, Product, Purchase, StockMovement, Transaction } from '../src/lib/types';
+import { depositBalances, depositFor, purchaseCost } from '../src/lib/deposit';
+import type { DepositMovement, DirectoryEntry, HelperDay, Member, PickupLocation, Product, Purchase, StockMovement, Transaction } from '../src/lib/types';
 
 let env: RulesTestEnvironment;
 const C = 'clubs/mfgo';
@@ -138,6 +139,30 @@ describe('Einkauf', () => {
     await deletePurchaseDraft(ctx('kurt'), 'einkauf1');
     await postPurchase(ctx('kurt'), purchase());
     await assertFails(deletePurchaseDraft(ctx('kurt'), 'einkauf1'));
+  });
+});
+
+describe('Depot beim Händler', () => {
+  const beer: Product = { ...PRODUCT, bottleDeposit: 30, crateSize: 24, crateDeposit: 500 };
+  it('rechnet Flaschen und ganze Gebinde', () => {
+    expect(depositFor(beer, 50)).toEqual({ productId: 'p0', bottles: 50, crates: 2, amount: 2500 });
+    expect(depositFor(beer, -24)).toMatchObject({ bottles: -24, crates: -1, amount: -1220 });
+    expect(depositFor(PRODUCT, 24)).toBeNull();
+  });
+  it('Einkauf und Rückgabe führen den Depotstand, Depot ist kein Aufwand', async () => {
+    const line = depositFor(beer, 48)!;
+    const p = purchase({ deposits: [line], returns: [{ productId: 'p0', bottles: -24, crates: -1, amount: -1220 }], depositTotal: 1220, total: 4080 + 1220 });
+    await postPurchase(ctx('kurt'), p);
+    await assertFails(postPurchase(ctx('kurt'), p));
+    const movements = await all<DepositMovement>('depositMovements');
+    expect(depositBalances(movements).get('p0')).toEqual({ bottles: 24, crates: 1, amount: 1220 });
+    expect(purchaseCost(p)).toBe(4080);
+  });
+  it('nur der Kassier passt Leergut an', async () => {
+    const line = { productId: 'p0', bottles: 10, crates: 0, amount: 300 };
+    await adjustDeposit(ctx('kurt'), line, 'gezählt');
+    await assertFails(adjustDeposit(ctx('anna'), line, 'gezählt'));
+    await assertFails(getDocs(collection(ctx('anna').db, `${C}/depositMovements`)));
   });
 });
 
