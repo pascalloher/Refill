@@ -59,12 +59,19 @@ Höchste Datensicherheit und Datensparsamkeit haben Vorrang vor Komfort und Temp
 - Sicherheitsrelevante Änderungen (Regeln, Auth, CI, Abhängigkeiten) im PR klar ausweisen, damit Pascal sie gezielt prüfen kann.
 
 ## Updates und Version
-- PWA mit `registerType: 'autoUpdate'`; `src/lib/version.ts` prüft auf neue Versionen. Version, Commit und Buildzeit kommen aus `__BUILD__` (vite.config.ts) und `/version.json`.
+- PWA mit `registerType: 'prompt'`; `src/lib/version.ts` prüft auf neue Versionen und aktiviert sie beim Start oder im Leerlauf, nie während einer Eingabe oder in der Verwaltung. Version, Commit und Buildzeit kommen aus `__BUILD__` (vite.config.ts) und `/version.json`.
 - Alte App-Versionen laufen nach einem Deployment noch eine Weile weiter. Regeln und Datenmodell so ändern, dass die vorherige Version nicht kaputtgeht.
+
+## Schreiben und Regeln
+- Alle Firestore-Schreibzugriffe stehen in `src/lib/actions.ts`, nie direkt in Komponenten. Jede neue Funktion bekommt einen Test in `tests/actions.test.ts`, der sie gegen die echten Regeln ausführt.
+- Plattformgrenzen: Firestore-Regeln dürfen pro Batch höchstens 20 Dokumente nachschlagen (10 pro Operation), Storage-Regeln höchstens 2 Firestore-Dokumente pro Anfrage. Grosse Schreibvorgänge aufteilen und wiederholbar machen (feste IDs wie `carryover_<Stichtag>_<Mitglied>`).
+- In der Verwaltung immer über `useSubmit()` (`src/lib/submit.ts`) buchen: verhindert Doppelklicks und Buchungen ohne Verbindung. Nur das Erfassen von Konsum funktioniert offline.
+- Abmelden nur mit `signOutAndClear()`, damit der Offline-Speicher gelöscht wird.
+- Laufzeit-Abhängigkeiten (auch `firebase`) gehören in `dependencies`, sonst fehlen sie in SBOM und `npm audit --omit=dev`.
 
 ## Prüfen
 - `npm run typecheck`, `npm run build` und `npm audit --audit-level=high`
-- `npm run test:rules` (Firestore-Emulator, braucht Java 25). Läuft auch in GitHub Actions.
+- `npm run test:unit` (schnell, ohne Emulator) und `npm run test:rules` (alle Tests mit Firestore- und Storage-Emulator, braucht Java 25). Läuft auch in GitHub Actions.
 
 ## Arbeitsweise und Releases
 - Nie direkt auf `main` pushen. Jede Änderung auf einem eigenen Branch mit Pull Request; gemergt wird nur von Pascal.

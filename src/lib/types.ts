@@ -11,6 +11,7 @@ export interface Club {
   twint?: string;
   debtLimit?: number;
   undoMinutes?: number;
+  membershipFees?: boolean;
 }
 
 export interface Access { email: string; memberId: string; role: Role; }

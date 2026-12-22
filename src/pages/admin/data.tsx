@@ -1,6 +1,8 @@
 import { createContext, useContext, type ReactNode } from 'react';
 import { useCollection } from '../../lib/hooks';
-import { useClub } from '../../lib/session';
+import { useClub, useSession } from '../../lib/session';
+import { db } from '../../lib/firebase';
+import type { Ctx } from '../../lib/actions';
 import type {
   CashEntry, HelperDay, Member, PickupLocation, Product, Purchase, StockMovement, StorageLocation, Transaction
 } from '../../lib/types';
@@ -19,6 +21,7 @@ export interface AdminData {
   loading: boolean;
   error: string | null;
   base: string;
+  ctx: Ctx;
   canEdit: boolean;
 }
 
@@ -26,6 +29,7 @@ const AdminDataContext = createContext<AdminData | null>(null);
 
 export function AdminDataProvider({ children }: { children: ReactNode }) {
   const { clubId, access } = useClub();
+  const { user } = useSession();
   const base = `clubs/${clubId}`;
   const members = useCollection<Member>(`${base}/members`);
   const products = useCollection<Product>(`${base}/products`);
@@ -50,6 +54,7 @@ export function AdminDataProvider({ children }: { children: ReactNode }) {
     loading: all.some((x) => x.loading),
     error: all.find((x) => x.error)?.error ?? null,
     base,
+    ctx: { db, base, uid: user!.uid },
     canEdit: access.role === 'treasurer'
   };
   return <AdminDataContext.Provider value={value}>{children}</AdminDataContext.Provider>;

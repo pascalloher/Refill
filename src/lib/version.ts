@@ -3,18 +3,36 @@ import { registerSW } from 'virtual:pwa-register';
 export const build: BuildInfo = __BUILD__;
 
 const CHECK_INTERVAL_MS = 30 * 60 * 1000;
+const IDLE_MS = 20000;
 let registration: ServiceWorkerRegistration | undefined;
+let activate: ((reload?: boolean) => Promise<void>) | undefined;
+let waiting = false;
+let lastInput = 0;
+
+// Nie mitten in einer Eingabe neu laden: sofort beim Start, sonst nur im Leerlauf und ausserhalb der Verwaltung
+function mayReload(): boolean {
+  if (lastInput === 0) return true;
+  if (Date.now() - lastInput < IDLE_MS || /\/(admin|operator)(\/|$)/.test(window.location.pathname)) return false;
+  return !Array.from(document.querySelectorAll<HTMLInputElement>('input:not([type="checkbox"]), textarea')).some((i) => i.value);
+}
+
+function activateWhenIdle() {
+  if (waiting && mayReload()) activate?.(true);
+}
 
 export function startUpdateChecks() {
   if (!('serviceWorker' in navigator)) return;
-  registerSW({
+  for (const type of ['pointerdown', 'keydown']) window.addEventListener(type, () => { lastInput = Date.now(); }, { passive: true });
+  activate = registerSW({
     immediate: true,
+    onNeedRefresh() { waiting = true; activateWhenIdle(); },
     onRegisteredSW(_url, r) {
       registration = r;
-      setInterval(() => r?.update(), CHECK_INTERVAL_MS);
-      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') r?.update(); });
+      setInterval(() => r?.update().catch(() => {}), CHECK_INTERVAL_MS);
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') r?.update().catch(() => {}); });
     }
   });
+  setInterval(activateWhenIdle, 5000);
 }
 
 export async function fetchLiveBuild(): Promise<BuildInfo | null> {
@@ -28,7 +46,9 @@ export async function fetchLiveBuild(): Promise<BuildInfo | null> {
 
 export async function loadNewVersion() {
   try { await registration?.update(); } catch { }
-  window.location.reload();
+  for (let i = 0; i < 20 && !waiting; i++) await new Promise((resolve) => setTimeout(resolve, 500));
+  if (waiting && activate) await activate(true);
+  else window.location.reload();
 }
 
 export function formatBuildTime(iso: string | null): string {

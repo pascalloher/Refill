@@ -1,11 +1,11 @@
 import { useMemo, useState } from 'react';
-import { collection, doc, writeBatch } from 'firebase/firestore';
 import { readSheet } from 'read-excel-file/browser';
-import { db } from '../../lib/firebase';
 import { useClub } from '../../lib/session';
-import { chf, formatDate, todayIso, toRappen } from '../../lib/format';
+import { chf, formatDate, isoToCh, toRappen } from '../../lib/format';
 import { balancesByMember, timeMs, withRunningBalance } from '../../lib/calc';
-import { addTreasurerEntry } from '../../lib/actions';
+import { carryoverId, importBalances, recordAdjustment, saveMember } from '../../lib/actions';
+import { parseBalanceSheet, type BalanceRow } from '../../lib/balanceSheet';
+import { useSubmit } from '../../lib/submit';
 import type { Member, Role } from '../../lib/types';
 import { Dialog, Table } from '../../components/ui';
 import { transactionLabel, useAdminData } from './data';
@@ -80,41 +80,39 @@ export default function Members() {
 function MemberForm({ initial, onClose }: { initial: Draft; onClose: () => void }) {
   const d = useAdminData();
   const [m, setM] = useState(initial);
-  const [error, setError] = useState('');
+  const { club } = useClub();
+  const { busy, error, setError, submit } = useSubmit();
   const set = (k: keyof Member, v: unknown) => setM({ ...m, [k]: v });
 
   async function save() {
-    setError('');
     const email = normalizeEmail(m.email);
     if (email && !isValidEmail(email)) { setError('Bitte eine gültige E-Mail-Adresse angeben.'); return; }
     if (email && d.members.some((x) => x.email === email && x.id !== m.id)) { setError('Diese E-Mail gehört schon einem anderen Mitglied.'); return; }
-    const batch = writeBatch(db);
-    const ref = m.id ? doc(db, `${d.base}/members/${m.id}`) : doc(collection(db, `${d.base}/members`));
-    batch.set(ref, { lastName: cleanText(m.lastName), firstName: cleanText(m.firstName), email, phone: cleanText(m.phone), role: m.role, active: m.active, reference: cleanText(m.reference), feeExempt: m.feeExempt });
-    const previous = initial.email ? normalizeEmail(initial.email) : '';
-    if (previous && (previous !== email || !m.active)) batch.delete(doc(db, `${d.base}/access/${previous}`));
-    if (email && m.active) batch.set(doc(db, `${d.base}/access/${email}`), { email, memberId: ref.id, role: m.role });
-    try { await batch.commit(); onClose(); } catch (e) { setError((e as Error).message); }
+    const member = {
+      lastName: cleanText(m.lastName), firstName: cleanText(m.firstName), email, phone: cleanText(m.phone), role: m.role,
+      active: m.active, reference: cleanText(m.reference), feeExempt: m.feeExempt
+    };
+    if (await submit(() => saveMember(d.ctx, member, m.id, initial.email ? normalizeEmail(initial.email) : ''))) onClose();
   }
 
   return (
     <Dialog title={m.id ? 'Mitglied bearbeiten' : 'Mitglied hinzufügen'} onClose={onClose}>
       <div className="grid2">
-        <label className="field">Name<input value={m.lastName} onChange={(e) => set('lastName', e.target.value)} /></label>
-        <label className="field">Vorname<input value={m.firstName} onChange={(e) => set('firstName', e.target.value)} /></label>
+        <label className="field">Name<input maxLength={80} value={m.lastName} onChange={(e) => set('lastName', e.target.value)} /></label>
+        <label className="field">Vorname<input maxLength={80} value={m.firstName} onChange={(e) => set('firstName', e.target.value)} /></label>
       </div>
       <label className="field">E-Mail (für die Anmeldung, leer = ohne App)<input type="email" value={m.email} onChange={(e) => set('email', e.target.value)} /></label>
       <div className="grid2">
-        <label className="field">Telefon<input value={m.phone} onChange={(e) => set('phone', e.target.value)} /></label>
-        <label className="field">Referenz für Zahlungen<input value={m.reference} onChange={(e) => set('reference', e.target.value)} /></label>
+        <label className="field">Telefon<input maxLength={40} value={m.phone} onChange={(e) => set('phone', e.target.value)} /></label>
+        <label className="field">Referenz für Zahlungen<input maxLength={40} value={m.reference} onChange={(e) => set('reference', e.target.value)} /></label>
       </div>
       <label className="field">Rolle
         <select value={m.role} onChange={(e) => set('role', e.target.value)}>{ROLES.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select>
       </label>
       <label className="check"><input type="checkbox" checked={m.active} onChange={(e) => set('active', e.target.checked)} />Aktiv</label>
-      <label className="check"><input type="checkbox" checked={m.feeExempt} onChange={(e) => set('feeExempt', e.target.checked)} />Vom Mitgliederbeitrag befreit</label>
+      {club.membershipFees && <label className="check"><input type="checkbox" checked={m.feeExempt} onChange={(e) => set('feeExempt', e.target.checked)} />Vom Mitgliederbeitrag befreit</label>}
       {error && <div className="error">{error}</div>}
-      <button className="btn primary" disabled={!cleanText(m.lastName)} onClick={save}>Speichern</button>
+      <button className="btn primary" disabled={busy || !cleanText(m.lastName)} onClick={save}>Speichern</button>
     </Dialog>
   );
 }
@@ -124,13 +122,12 @@ function MemberDetail({ member, onClose, onEdit }: { member: Member; onClose: ()
   const history = withRunningBalance(d.transactions.filter((t) => t.memberId === member.id));
   const current = history[0]?.after ?? 0;
   const [adj, setAdj] = useState({ amount: '', note: '' });
-  const [error, setError] = useState('');
+  const { busy, error, setError, submit } = useSubmit();
 
   async function addAdjustment() {
     const r = toRappen(adj.amount);
     if (r === null || r === 0 || !cleanText(adj.note)) { setError('Betrag und Begründung angeben. Positiv erhöht den offenen Betrag.'); return; }
-    try { await addTreasurerEntry(d.base, { type: 'adjustment', memberId: member.id, amount: r, note: cleanText(adj.note), date: todayIso() }); setAdj({ amount: '', note: '' }); }
-    catch (e) { setError((e as Error).message); }
+    if (await submit(() => recordAdjustment(d.ctx, member.id, r, cleanText(adj.note)))) setAdj({ amount: '', note: '' });
   }
 
   return (
@@ -150,7 +147,7 @@ function MemberDetail({ member, onClose, onEdit }: { member: Member; onClose: ()
               <label className="field">Begründung<input value={adj.note} onChange={(e) => setAdj({ ...adj, note: e.target.value })} /></label>
             </div>
             {error && <div className="error">{error}</div>}
-            <button className="btn" onClick={addAdjustment}>Korrektur buchen</button>
+            <button className="btn" disabled={busy} onClick={addAdjustment}>Korrektur buchen</button>
           </div>
         </details>
       )}
@@ -169,82 +166,60 @@ function MemberDetail({ member, onClose, onEdit }: { member: Member; onClose: ()
   );
 }
 
-interface ImportRow { lastName: string; firstName: string; email: string; balance: number; existingId?: string; }
-
 function BalanceImport({ onClose }: { onClose: () => void }) {
   const d = useAdminData();
   const { club } = useClub();
-  const [rows, setRows] = useState<ImportRow[]>([]);
+  const [parsed, setParsed] = useState<BalanceRow[]>([]);
+  const [problems, setProblems] = useState<string[]>([]);
   const [cutoff, setCutoff] = useState(`${new Date().getFullYear() - (new Date().getMonth() < 6 ? 1 : 0)}-12-31`);
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
+  const { busy, error, setError, submit } = useSubmit();
 
   async function read(file: File) {
-    setError('');
+    setError(''); setParsed([]); setProblems([]);
     if (file.size > 10 * 1024 * 1024) { setError('Die Datei darf höchstens 10 MB gross sein.'); return; }
     try {
-      const sheet = await readSheet(file);
-      const head = sheet[0].map((c) => fold(cleanText(String(c ?? ''))));
-      const col = (...names: string[]) => head.findIndex((h) => names.some((n) => h === n || h.includes(n)));
-      const iLast = col('name', 'nachname'), iFirst = col('vorname'), iMail = col('e-mail', 'email'), iBal = col('saldo', 'offener betrag', 'offen');
-      if (iLast < 0 || iBal < 0) { setError('Die erste Zeile braucht mindestens die Spalten «Name» und «Saldo».'); return; }
-      const parsed: ImportRow[] = [];
-      for (const r of sheet.slice(1)) {
-        const lastName = cleanText(String(r[iLast] ?? ''));
-        if (!lastName) continue;
-        const firstName = iFirst >= 0 ? cleanText(String(r[iFirst] ?? '')) : '';
-        const raw = r[iBal];
-        const balance = typeof raw === 'number' ? Math.round(raw * 100) : toRappen(String(raw ?? '0')) ?? 0;
-        const email = iMail >= 0 ? normalizeEmail(String(r[iMail] ?? '')) : '';
-        if (email && !isValidEmail(email)) { setError(`Ungültige E-Mail-Adresse bei ${lastName} ${firstName}.`); return; }
-        const existingId = d.members.find((m) => sameText(m.lastName, lastName) && sameText(m.firstName, firstName))?.id;
-        parsed.push({ lastName, firstName, email, balance, existingId });
-      }
-      setRows(parsed);
+      const result = parseBalanceSheet(await readSheet(file));
+      setParsed(result.rows); setProblems(result.errors);
     } catch (e) { setError(`Datei konnte nicht gelesen werden: ${(e as Error).message}`); }
   }
 
+  const rows = parsed.map((r) => {
+    const existing = d.members.find((m) => sameText(m.lastName, r.lastName) && sameText(m.firstName, r.firstName));
+    const done = !!existing && d.transactions.some((t) => t.id === carryoverId(cutoff, existing.id));
+    return { ...r, existing, done };
+  });
+  const conflicts = rows
+    .filter((r) => r.email && d.members.some((m) => m.email === r.email && m.id !== r.existing?.id))
+    .map((r) => `${r.lastName} ${r.firstName}: Die E-Mail-Adresse gehört schon einem anderen Mitglied.`);
+  const blocked = [...problems, ...conflicts];
+  const pending = rows.filter((r) => !r.done);
+  const total = pending.reduce((a, r) => a + r.balance, 0);
+
   async function apply() {
-    setBusy(true); setError('');
-    try {
-      let batch = writeBatch(db); let ops = 0; let counter = d.members.length;
-      for (const r of rows) {
-        let id = r.existingId;
-        if (!id) {
-          const ref = doc(collection(db, `${d.base}/members`)); id = ref.id; counter += 1;
-          batch.set(ref, { lastName: r.lastName, firstName: r.firstName, email: r.email, phone: '', role: 'member', active: true, reference: `${club.shortName}-${String(counter).padStart(3, '0')}`, feeExempt: false });
-          if (r.email) batch.set(doc(db, `${d.base}/access/${r.email}`), { email: r.email, memberId: id, role: 'member' });
-          ops += 2;
-        }
-        if (r.balance !== 0) {
-          await addTreasurerEntry(d.base, { type: 'carryover', memberId: id, amount: r.balance, note: `Übertrag per ${cutoff.split('-').reverse().join('.')}`, date: cutoff }, batch);
-          ops += 1;
-        }
-        if (ops > 400) { await batch.commit(); batch = writeBatch(db); ops = 0; }
-      }
-      await batch.commit();
-      onClose();
-    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+    if (await submit(() => importBalances(d.ctx, pending, cutoff, club.shortName, d.members.length))) onClose();
   }
 
-  const total = rows.reduce((a, r) => a + r.balance, 0);
   return (
     <Dialog title="Salden importieren" onClose={onClose}>
-      <div className="muted text-small">Excel-Datei mit den Spalten <b>Name</b>, <b>Vorname</b>, <b>E-Mail</b> (optional) und <b>Saldo</b> (offener Betrag, Guthaben negativ). Bestehende Mitglieder mit gleichem Namen werden ergänzt, neue angelegt.</div>
-      <input type="file" accept=".xlsx" aria-label="Excel-Datei wählen" onChange={(e) => e.target.files?.[0] && read(e.target.files[0])} />
-      <label className="field">Stichtag<input type="date" value={cutoff} onChange={(e) => setCutoff(e.target.value)} /></label>
+      <div className="muted text-small">Excel-Datei mit den Spalten <b>Name</b>, <b>Vorname</b>, <b>E-Mail</b> (optional) und <b>Saldo</b> (offener Betrag, Guthaben negativ). Neue Mitglieder werden angelegt. Bei bestehenden wird der Saldo gebucht und eine fehlende E-Mail ergänzt.</div>
+      <input type="file" accept=".xlsx" aria-label="Excel-Datei wählen" disabled={busy} onChange={(e) => e.target.files?.[0] && read(e.target.files[0])} />
+      <label className="field">Stichtag<input type="date" required disabled={busy} value={cutoff} onChange={(e) => setCutoff(e.target.value)} /></label>
+      {blocked.length > 0 && (
+        <div className="error">Bitte in der Datei korrigieren und neu wählen:{blocked.map((x) => <div key={x}>{x}</div>)}</div>
+      )}
       {rows.length > 0 && (
         <>
-          <div>{rows.length} Zeilen · Summe CHF {chf(total)} · {rows.filter((r) => !r.existingId).length} neue Mitglieder</div>
+          <div>{pending.length} zu buchen · Summe CHF {chf(total)} · {pending.filter((r) => !r.existing).length} neue Mitglieder</div>
+          {pending.length < rows.length && <div className="notice">{rows.length - pending.length} Mitglied(er) haben schon einen Übertrag per {isoToCh(cutoff)} und werden übersprungen.</div>}
           <Table head={['Name', 'E-Mail', 'Saldo', '']} right={[2]}>
             {rows.map((r, i) => (
               <tr key={i}>
                 <td>{r.lastName} {r.firstName}</td><td>{r.email}</td><td className="right num">{chf(r.balance)}</td>
-                <td>{r.existingId ? <span className="badge">vorhanden</span> : <span className="badge blue">neu</span>}</td>
+                <td>{r.done ? <span className="badge green">schon gebucht</span> : r.existing ? <span className="badge">vorhanden</span> : <span className="badge blue">neu</span>}</td>
               </tr>
             ))}
           </Table>
-          <button className="btn primary" disabled={busy} onClick={apply}>Übernehmen</button>
+          <button className="btn primary" disabled={busy || blocked.length > 0 || pending.length === 0 || !cutoff} onClick={apply}>{busy ? 'Wird gebucht …' : 'Übernehmen'}</button>
         </>
       )}
       {error && <div className="error">{error}</div>}

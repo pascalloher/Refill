@@ -312,8 +312,13 @@ describe('Uploads und Tageskontingent', () => {
     await assertSucceeds(put('kurt', `${C}/receipts/${id}`, 1000));
     await assertFails(put('kurt', `${C}/receipts/${id}`, 1000));
   });
-  it('Mitglied kann keinen Beleg hochladen', async () => {
-    await seedUpload(1000, 'receipt', 'anna');
+  it('fremde Anmeldung kann niemand verwenden', async () => {
+    await seedUpload(1000);
     await assertFails(put('anna', `${C}/receipts/${ID}`, 1000));
+  });
+  it('abgelaufene Anmeldung scheitert', async () => {
+    const id = 'expired0123456789abc';
+    await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), `${C}/uploads/${id}`), { ...upload('kurt', 1000), createdAt: Timestamp.fromMillis(Date.now() - 2 * 3600e3) }));
+    await assertFails(put('kurt', `${C}/receipts/${id}`, 1000));
   });
 });

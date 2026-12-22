@@ -1,9 +1,8 @@
 import { useMemo, useState } from 'react';
-import { writeBatch } from 'firebase/firestore';
-import { db } from '../../lib/firebase';
 import { formatDate } from '../../lib/format';
 import { qty, stock, type StockMap } from '../../lib/calc';
-import { addStockMovement } from '../../lib/actions';
+import { adjustStock, recordStocktake, transferStock } from '../../lib/actions';
+import { useSubmit } from '../../lib/submit';
 import { Dialog, Table } from '../../components/ui';
 import { useAdminData } from './data';
 
@@ -89,14 +88,11 @@ function ProductSelect({ value, onChange }: { value: string; onChange: (v: strin
 function Adjustment({ onClose }: { onClose: () => void }) {
   const d = useAdminData();
   const [f, setF] = useState({ productId: d.products[0]?.id ?? '', locationId: d.storageLocations.find((l) => l.active)?.id ?? '', quantity: '', reason: REASONS[0] });
-  const [error, setError] = useState('');
+  const { busy, error, setError, submit } = useSubmit();
   async function save() {
     const n = parseInt(f.quantity, 10);
     if (!n) { setError('Menge angeben, z. B. -3 oder 24.'); return; }
-    try {
-      await addStockMovement(d.base, { type: f.reason === 'Anfangsbestand' ? 'opening' : 'adjustment', productId: f.productId, storageLocationId: f.locationId, quantity: n, reason: f.reason });
-      onClose();
-    } catch (e) { setError((e as Error).message); }
+    if (await submit(() => adjustStock(d.ctx, f.productId, f.locationId, n, f.reason))) onClose();
   }
   return (
     <Dialog title="Korrektur buchen" onClose={onClose}>
@@ -107,7 +103,7 @@ function Adjustment({ onClose }: { onClose: () => void }) {
         <label className="field">Grund<select value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })}>{REASONS.map((r) => <option key={r}>{r}</option>)}</select></label>
       </div>
       {error && <div className="error">{error}</div>}
-      <button className="btn primary" onClick={save}>Buchen</button>
+      <button className="btn primary" disabled={busy} onClick={save}>Buchen</button>
     </Dialog>
   );
 }
@@ -116,15 +112,12 @@ function Transfer({ onClose, levels }: { onClose: () => void; levels: StockMap }
   const d = useAdminData();
   const locations = d.storageLocations.filter((l) => l.active);
   const [f, setF] = useState({ productId: d.products[0]?.id ?? '', from: locations[0]?.id ?? '', to: locations[1]?.id ?? '', quantity: '' });
-  const [error, setError] = useState('');
+  const { busy, error, setError, submit } = useSubmit();
   async function save() {
     const n = parseInt(f.quantity, 10);
     if (!n || n < 0 || f.from === f.to) { setError('Positive Menge und zwei verschiedene Orte angeben.'); return; }
-    const batch = writeBatch(db);
-    const fromName = locations.find((l) => l.id === f.from)!.name, toName = locations.find((l) => l.id === f.to)!.name;
-    await addStockMovement(d.base, { type: 'transfer', productId: f.productId, storageLocationId: f.from, quantity: -n, reason: `nach ${toName}` }, batch);
-    await addStockMovement(d.base, { type: 'transfer', productId: f.productId, storageLocationId: f.to, quantity: n, reason: `von ${fromName}` }, batch);
-    try { await batch.commit(); onClose(); } catch (e) { setError((e as Error).message); }
+    const from = locations.find((l) => l.id === f.from)!, to = locations.find((l) => l.id === f.to)!;
+    if (await submit(() => transferStock(d.ctx, f.productId, n, from, to))) onClose();
   }
   return (
     <Dialog title="Umlagerung" onClose={onClose}>
@@ -136,7 +129,7 @@ function Transfer({ onClose, levels }: { onClose: () => void; levels: StockMap }
       <div className="muted text-small">Im Ausgangsort vorhanden: {qty(levels, f.productId, f.from)}</div>
       <label className="field">Menge<input inputMode="numeric" value={f.quantity} onChange={(e) => setF({ ...f, quantity: e.target.value })} /></label>
       {error && <div className="error">{error}</div>}
-      <button className="btn primary" onClick={save}>Umlagern</button>
+      <button className="btn primary" disabled={busy} onClick={save}>Umlagern</button>
     </Dialog>
   );
 }
@@ -145,18 +138,13 @@ function Stocktake({ onClose, levels }: { onClose: () => void; levels: StockMap 
   const d = useAdminData();
   const [locationId, setLocationId] = useState(d.storageLocations.find((l) => l.active)?.id ?? '');
   const [counted, setCounted] = useState<Record<string, string>>({});
-  const [error, setError] = useState('');
+  const { busy, error, setError, submit } = useSubmit();
   const products = d.products.filter((p) => p.active);
   async function save() {
-    const batch = writeBatch(db);
-    let changes = 0;
-    for (const p of products) {
-      const t = counted[p.id];
-      if (t === undefined || t === '') continue;
-      const diff = (parseInt(t, 10) || 0) - qty(levels, p.id, locationId);
-      if (diff !== 0) { await addStockMovement(d.base, { type: 'stocktake', productId: p.id, storageLocationId: locationId, quantity: diff, reason: 'Inventurdifferenz' }, batch); changes++; }
-    }
-    try { if (changes) await batch.commit(); onClose(); } catch (e) { setError((e as Error).message); }
+    const entered = products.filter((p) => (counted[p.id] ?? '').trim() !== '');
+    if (entered.some((p) => !/^\d+$/.test(counted[p.id].trim()))) { setError('Bitte nur ganze Zahlen ab 0 eintragen.'); return; }
+    const differences = entered.map((p) => ({ productId: p.id, quantity: parseInt(counted[p.id], 10) - qty(levels, p.id, locationId) }));
+    if (await submit(() => recordStocktake(d.ctx, locationId, differences))) onClose();
   }
   return (
     <Dialog title="Inventur" onClose={onClose}>
@@ -172,7 +160,7 @@ function Stocktake({ onClose, levels }: { onClose: () => void; levels: StockMap 
         ))}
       </Table>
       {error && <div className="error">{error}</div>}
-      <button className="btn primary" onClick={save}>Inventur speichern</button>
+      <button className="btn primary" disabled={busy} onClick={save}>Inventur speichern</button>
     </Dialog>
   );
 }

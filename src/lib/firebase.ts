@@ -1,5 +1,5 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth, connectAuthEmulator } from 'firebase/auth';
+import { browserLocalPersistence, connectAuthEmulator, indexedDBLocalPersistence, initializeAuth } from 'firebase/auth';
 import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager, connectFirestoreEmulator
 } from 'firebase/firestore';
@@ -16,7 +16,8 @@ export const app = initializeApp({
   appId: env.VITE_FIREBASE_APP_ID
 });
 
-export const auth = getAuth(app);
+// Bewusst nicht getAuth(): das lädt auf Mobilgeräten ein Skript von apis.google.com für Popup-Anmeldungen
+export const auth = initializeAuth(app, { persistence: [indexedDBLocalPersistence, browserLocalPersistence] });
 auth.languageCode = 'de';
 
 export const db = initializeFirestore(app, {

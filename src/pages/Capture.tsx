@@ -1,24 +1,26 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { collection, doc, serverTimestamp, setDoc, Timestamp, where } from 'firebase/firestore';
+import { Timestamp, where } from 'firebase/firestore';
 import { auth, db } from '../lib/firebase';
 import { useClub } from '../lib/session';
 import { useCollection } from '../lib/hooks';
 import { chf } from '../lib/format';
 import { balance } from '../lib/calc';
+import { bookConsumption, reverseConsumption, type ConsumptionData } from '../lib/actions';
 import type { HelperDay, Member, PickupLocation, Product, Transaction } from '../lib/types';
 import { Bottle, Logo, tint } from '../components/ui';
 import AppNav from '../components/AppNav';
 import { compareText } from '../lib/text';
 
-interface Entry { id: string; data: Record<string, unknown>; }
+interface Entry { id: string; data: ConsumptionData; }
 interface Group { product: Product; entries: Entry[]; amount: number; helperDay: boolean; memberId: string; }
 
 export default function Capture() {
   const { club, access, clubId } = useClub();
   const base = `clubs/${clubId}`;
+  const ctx = { db, base, uid: auth.currentUser!.uid };
   const products = useCollection<Product>(`${base}/products`, [where('active', '==', true)], 'active').data
-    .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || compareText(a.name, b.name));
+    .toSorted((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || compareText(a.name, b.name));
   const locations = useCollection<PickupLocation>(`${base}/pickupLocations`, [where('active', '==', true)], 'active').data;
   const now = useMemo(() => Timestamp.now(), []);
   const helperDays = useCollection<HelperDay>(`${base}/helperDays`, [where('end', '>=', now)], 'open').data;
@@ -45,8 +47,18 @@ export default function Capture() {
     return () => { window.removeEventListener('online', up); window.removeEventListener('offline', down); };
   }, []);
 
-  const nowMs = Date.now();
-  const helperDay = helperDays.find((h) => h.start.toMillis() <= nowMs && h.end.toMillis() >= nowMs);
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const update = () => tick((n) => n + 1);
+    const interval = window.setInterval(update, 30000);
+    document.addEventListener('visibilitychange', update);
+    return () => { window.clearInterval(interval); document.removeEventListener('visibilitychange', update); };
+  }, []);
+  const currentHelperDay = () => {
+    const ms = Date.now();
+    return helperDays.find((h) => h.start.toMillis() <= ms && h.end.toMillis() >= ms) ?? null;
+  };
+  const helperDay = currentHelperDay();
   const categories = ['Alle', ...Array.from(new Set(products.map((p) => p.category).filter(Boolean)))];
   const visible = products.filter((p) => category === 'Alle' || p.category === category);
   const open = balance(txs);
@@ -56,19 +68,13 @@ export default function Capture() {
   function book(product: Product) {
     if (!location || !memberId) return;
     setError('');
-    const ref = doc(collection(db, `${base}/transactions`));
-    const amount = helperDay ? 0 : product.price;
-    const data = {
-      type: 'consumption', memberId, productId: product.id, productName: product.name,
-      quantity: 1, price: product.price, amount,
-      pickupLocationId: location.id, storageLocationId: location.storageLocationId, helperDayId: helperDay?.id ?? null
-    };
-    setDoc(ref, { ...data, createdAt: serverTimestamp(), clientTime: Timestamp.now(), createdBy: auth.currentUser!.uid })
-      .catch((e) => setError(`Buchung abgelehnt: ${e.message}`));
+    const day = currentHelperDay();
+    const { id, data, done } = bookConsumption(ctx, memberId, product, location, day);
+    done.catch(() => setError(`${product.name} wurde nicht gebucht, vermutlich haben sich Preis oder Sortiment geändert. Bitte nochmals erfassen.`));
     navigator.vibrate?.(30);
-    setGroup((g) => g && g.product.id === product.id && g.memberId === memberId
-      ? { ...g, entries: [...g.entries, { id: ref.id, data }], amount: g.amount + amount }
-      : { product, entries: [{ id: ref.id, data }], amount, helperDay: !!helperDay, memberId });
+    setGroup((g) => g && g.product.id === product.id && g.memberId === memberId && g.helperDay === !!day
+      ? { ...g, entries: [...g.entries, { id, data }], amount: g.amount + data.amount }
+      : { product, entries: [{ id, data }], amount: data.amount, helperDay: !!day, memberId });
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => setGroup(null), 8000);
   }
@@ -78,10 +84,7 @@ export default function Capture() {
     const g = group;
     setGroup(null);
     for (const { id, data } of g.entries) {
-      setDoc(doc(db, `${base}/transactions/reversal_${id}`), {
-        ...data, type: 'reversal', reversalOf: id, quantity: -(data.quantity as number), amount: -(data.amount as number),
-        createdAt: serverTimestamp(), clientTime: Timestamp.now(), createdBy: auth.currentUser!.uid
-      }).catch((e) => setError(`Rückgängig nicht möglich: ${e.message}`));
+      reverseConsumption(ctx, id, data).catch(() => setError('Rückgängig war nicht möglich. Bitte melde dich beim Kassier.'));
     }
   }
 
@@ -109,7 +112,7 @@ export default function Capture() {
             <select value={memberId} onChange={(e) => { setMemberId(e.target.value); setGroup(null); }}>
               {access.memberId && <option value={access.memberId}>mich selbst</option>}
               {members.filter((m) => m.id !== access.memberId)
-                .sort((a, b) => compareText(a.lastName, b.lastName) || compareText(a.firstName, b.firstName))
+                .toSorted((a, b) => compareText(a.lastName, b.lastName) || compareText(a.firstName, b.firstName))
                 .map((m) => <option key={m.id} value={m.id}>{m.lastName} {m.firstName}</option>)}
             </select>
           </label>

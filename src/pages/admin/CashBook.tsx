@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { chf, isoToCh, todayIso, toRappen } from '../../lib/format';
-import { addCashEntry } from '../../lib/actions';
+import { recordCash } from '../../lib/actions';
+import { useSubmit } from '../../lib/submit';
 import type { CashEntryType } from '../../lib/types';
 import { Kpi, Table } from '../../components/ui';
 import { useAdminData } from './data';
@@ -17,7 +18,7 @@ export default function CashBook() {
   const target = d.cashBook.reduce((a, c) => a + c.amount, 0);
   const [f, setF] = useState({ type: 'expense' as CashEntryType, amount: '', note: '', date: todayIso() });
   const [counts, setCounts] = useState<Record<number, string>>({});
-  const [error, setError] = useState('');
+  const { busy, error, setError, submit } = useSubmit();
   const counted = DENOMINATIONS.reduce((a, v) => a + v * (parseInt(counts[v] || '0', 10) || 0), 0);
 
   let running = 0;
@@ -29,15 +30,11 @@ export default function CashBook() {
     const r = toRappen(f.amount);
     if (r === null || r <= 0 || !cleanText(f.note)) { setError('Positiven Betrag und Text angeben.'); return; }
     const sign = TYPES.find((t) => t[0] === f.type)![2];
-    try { await addCashEntry(d.base, { date: f.date, note: cleanText(f.note), amount: sign * r, type: f.type }); setF({ ...f, amount: '', note: '' }); }
-    catch (e) { setError((e as Error).message); }
+    if (await submit(() => recordCash(d.ctx, { date: f.date, note: cleanText(f.note), amount: sign * r, type: f.type }))) setF({ ...f, amount: '', note: '' });
   }
   async function saveCount() {
     const diff = counted - target;
-    try {
-      await addCashEntry(d.base, { date: todayIso(), note: `Kassensturz: gezählt CHF ${chf(counted)}, Differenz CHF ${chf(diff)}`, amount: diff, type: 'difference' });
-      setCounts({});
-    } catch (e) { setError((e as Error).message); }
+    if (await submit(() => recordCash(d.ctx, { date: todayIso(), note: `Kassensturz: gezählt CHF ${chf(counted)}, Differenz CHF ${chf(diff)}`, amount: diff, type: 'difference' }))) setCounts({});
   }
 
   return (
@@ -70,7 +67,7 @@ export default function CashBook() {
               </div>
               <label className="field">Text<input value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} /></label>
               {error && <div className="error">{error}</div>}
-              <button className="btn primary" onClick={add}>Eintragen</button>
+              <button className="btn primary" disabled={busy} onClick={add}>Eintragen</button>
             </section>
             <section className="card stack">
               <h2>Kassensturz</h2>
@@ -85,7 +82,7 @@ export default function CashBook() {
               </div>
               <div className="row between"><span>Gezählt</span><b className="num">CHF {chf(counted)}</b></div>
               <div className="row between"><span>Differenz zu Soll</span><b className="num">CHF {chf(counted - target)}</b></div>
-              <button className="btn" onClick={saveCount}>Kassensturz speichern</button>
+              <button className="btn" disabled={busy || Object.values(counts).every((c) => !c)} onClick={saveCount}>Kassensturz speichern</button>
             </section>
           </div>
         )}

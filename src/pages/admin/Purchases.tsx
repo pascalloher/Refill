@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
-import { collection, deleteDoc, doc, setDoc, writeBatch } from 'firebase/firestore';
+import { collection, doc } from 'firebase/firestore';
 import { getDownloadURL, ref } from 'firebase/storage';
 import { db, storage } from '../../lib/firebase';
-import { useClub, useSession } from '../../lib/session';
 import { uploadFile, UploadError } from '../../lib/upload';
+import { useSubmit } from '../../lib/submit';
 import { chf, isoToCh, todayIso, toRappen } from '../../lib/format';
-import { addCashEntry, addStockMovement } from '../../lib/actions';
+import { ActionError, deletePurchaseDraft, postPurchase, reimbursePurchase, savePurchaseDraft } from '../../lib/actions';
 import type { Purchase, PurchaseItem } from '../../lib/types';
 import { Dialog, Table } from '../../components/ui';
 import { useAdminData } from './data';
@@ -18,19 +18,11 @@ const PAYMENT: [Purchase['paymentMethod'], string][] = [
 export default function Purchases() {
   const d = useAdminData();
   const [open, setOpen] = useState<Purchase | null>(null);
-  const [error, setError] = useState('');
+  const { busy, error, submit } = useSubmit();
 
   function create() {
     setOpen({ id: doc(collection(db, `${d.base}/purchases`)).id, date: todayIso(), supplier: '', total: 0, paymentMethod: 'clubCard', paidBy: '', items: [], receiptPath: null, status: 'draft', reimbursed: false });
   }
-  async function reimburse(p: Purchase) {
-    setError('');
-    const batch = writeBatch(db);
-    await addCashEntry(d.base, { date: todayIso(), note: `Rückerstattung Einkauf ${p.supplier} ${isoToCh(p.date)} an ${p.paidBy}`, amount: -p.total, type: 'expense' }, batch);
-    batch.update(doc(db, `${d.base}/purchases/${p.id}`), { reimbursed: true });
-    try { await batch.commit(); } catch (e) { setError((e as Error).message); }
-  }
-
   return (
     <>
       <div className="page-header">
@@ -53,7 +45,7 @@ export default function Purchases() {
                   {pending && <span className="badge blue" style={{ marginLeft: 6 }}>Rückerstattung offen</span>}
                 </td>
                 <td onClick={(e) => e.stopPropagation()}>
-                  {d.canEdit && pending && <button className="btn small" onClick={() => reimburse(p)}>Aus Kasse auszahlen</button>}
+                  {d.canEdit && pending && <button className="btn small" disabled={busy} onClick={() => submit(() => reimbursePurchase(d.ctx, p))}>Aus Kasse auszahlen</button>}
                 </td>
               </tr>
             );
@@ -68,14 +60,11 @@ export default function Purchases() {
 
 function PurchaseDialog({ initial, onClose }: { initial: Purchase; onClose: () => void }) {
   const d = useAdminData();
-  const { clubId } = useClub();
   const [p, setP] = useState<Purchase>(initial);
   const [amounts, setAmounts] = useState(initial.items.map((i) => chf(i.amount)));
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
+  const { busy, error, setError, submit } = useSubmit();
   const [receiptUrl, setReceiptUrl] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
-  const { user } = useSession();
   const locked = p.status !== 'draft' || !d.canEdit;
   const locations = d.storageLocations.filter((l) => l.active);
   const total = p.items.reduce((a, i) => a + i.amount, 0);
@@ -94,8 +83,8 @@ function PurchaseDialog({ initial, onClose }: { initial: Purchase; onClose: () =
 
   async function upload(file: File) {
     setError(''); setUploading(true);
-    try { const path = await uploadFile(clubId, 'receipt', file, user!.uid); setP({ ...p, receiptPath: path }); }
-    catch (e) { setError(e instanceof UploadError ? e.message : `Beleg konnte nicht hochgeladen werden: ${(e as Error).message}`); }
+    try { const path = await uploadFile(d.ctx, 'receipt', file); setP((x) => ({ ...x, receiptPath: path })); }
+    catch (e) { setError(e instanceof UploadError || e instanceof ActionError ? e.message : `Beleg konnte nicht hochgeladen werden: ${(e as Error).message}`); }
     finally { setUploading(false); }
   }
 
@@ -105,26 +94,11 @@ function PurchaseDialog({ initial, onClose }: { initial: Purchase; onClose: () =
     if (!cleanText(x.supplier) || x.items.length === 0) { setError('Lieferant und mindestens eine Position angeben.'); return; }
     if (x.paymentMethod === 'private' && !cleanText(x.paidBy)) { setError('Bitte angeben, wer privat bezahlt hat.'); return; }
     if (x.items.some((i) => i.productId && (!Number.isInteger(i.quantity) || !i.storageLocationId))) { setError('Produktpositionen brauchen eine ganze Menge und einen Lagerort.'); return; }
-    setBusy(true);
-    const { id, ...rest } = x;
-    try {
-      await setDoc(doc(db, `${d.base}/purchases/${id}`), rest);
-      if (post) {
-        const batch = writeBatch(db);
-        for (const i of x.items) {
-          if (i.productId && i.storageLocationId && i.quantity !== 0)
-            await addStockMovement(d.base, { type: 'purchase', productId: i.productId, storageLocationId: i.storageLocationId, quantity: i.quantity, reason: `${x.supplier} ${isoToCh(x.date)}`, purchaseId: id }, batch);
-        }
-        if (x.paymentMethod === 'cash') await addCashEntry(d.base, { date: x.date, note: `Einkauf ${x.supplier}`, amount: -x.total, type: 'expense' }, batch);
-        batch.update(doc(db, `${d.base}/purchases/${id}`), { status: 'posted' });
-        await batch.commit();
-      }
-      onClose();
-    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+    if (await submit(async () => (post ? postPurchase(d.ctx, x) : savePurchaseDraft(d.ctx, x)))) onClose();
   }
   async function discard() {
     if (!confirm('Diesen Entwurf löschen?')) return;
-    try { await deleteDoc(doc(db, `${d.base}/purchases/${p.id}`)); } finally { onClose(); }
+    if (await submit(() => deletePurchaseDraft(d.ctx, p.id))) onClose();
   }
 
   return (
@@ -176,8 +150,8 @@ function PurchaseDialog({ initial, onClose }: { initial: Purchase; onClose: () =
       {!locked && (
         <div className="row" style={{ justifyContent: 'flex-end' }}>
           {initial.supplier && <button className="btn" onClick={discard}>Entwurf löschen</button>}
-          <button className="btn" disabled={busy} onClick={() => save(false)}>Als Entwurf speichern</button>
-          <button className="btn primary" disabled={busy} onClick={() => save(true)}>Freigeben und einlagern</button>
+          <button className="btn" disabled={busy || uploading} onClick={() => save(false)}>Als Entwurf speichern</button>
+          <button className="btn primary" disabled={busy || uploading} onClick={() => save(true)}>Freigeben und einlagern</button>
         </div>
       )}
     </Dialog>
