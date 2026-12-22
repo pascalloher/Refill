@@ -67,7 +67,7 @@ Höchste Datensicherheit und Datensparsamkeit haben Vorrang vor Komfort und Temp
 - Plattformgrenzen: Firestore-Regeln dürfen pro Batch höchstens 20 Dokumente nachschlagen (10 pro Operation), Storage-Regeln höchstens 2 Firestore-Dokumente pro Anfrage. Grosse Schreibvorgänge aufteilen und wiederholbar machen (feste IDs wie `carryover_<Stichtag>_<Mitglied>`).
 - In der Verwaltung immer über `useSubmit()` (`src/lib/submit.ts`) buchen: verhindert Doppelklicks und Buchungen ohne Verbindung. Nur das Erfassen von Konsum funktioniert offline.
 - Abmelden nur mit `signOutAndClear()`, damit der Offline-Speicher gelöscht wird.
-- Laufzeit-Abhängigkeiten (auch `firebase`) gehören in `dependencies`, sonst fehlen sie in SBOM und `npm audit --omit=dev`.
+- Laufzeit-Abhängigkeiten (auch `firebase`) gehören in `dependencies`, sonst fehlen sie in der SBOM (`scripts/create-sbom.mjs`) und in `npm audit --omit=dev`.
 
 ## Prüfen
 - `npm run typecheck`, `npm run build` und `npm audit --audit-level=high`

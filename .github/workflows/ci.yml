@@ -49,6 +49,8 @@ jobs:
         run: npm audit --audit-level=high
       - name: Textdateien sind UTF-8
         run: npm run check:utf8
+      - name: SBOM vollständig
+        run: node scripts/create-sbom.mjs "$RUNNER_TEMP/sbom.json"
       - run: npm run typecheck
       - name: Sicherheitsregeln testen
         run: npm run test:rules
@@ -160,7 +162,7 @@ jobs:
           APP_VERSION: ${{ steps.version.outputs.version }}
         run: npm run build
       - name: SBOM (CycloneDX)
-        run: npm sbom --sbom-format cyclonedx --omit dev > "sbom-${{ steps.version.outputs.version }}.cdx.json"
+        run: node scripts/create-sbom.mjs "sbom-${{ steps.version.outputs.version }}.cdx.json"
       - id: auth
         uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
         if: vars.GCP_WIF_PROVIDER != ''
