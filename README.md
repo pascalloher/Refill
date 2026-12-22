@@ -81,7 +81,8 @@ GitHub Actions führt Typprüfung, Regeltests und Build bei jedem Push aus (`.gi
 
 Refill ist eine PWA: Die App liegt nach dem ersten Besuch im Cache des Geräts und startet auch ohne Empfang.
 Nach einem Deployment holt sich der Service Worker die neue Version beim nächsten Öffnen, beim Zurückkehren
-in die App und spätestens alle 30 Minuten, und lädt die Seite dann neu. Erfasste, aber noch nicht übertragene
+in die App und spätestens alle 30 Minuten. Aktiviert wird sie beim Start oder im Leerlauf, nie während einer
+Eingabe. In der Verwaltung erscheint stattdessen der Hinweis «Neuere Version». Erfasste, aber noch nicht übertragene
 Buchungen bleiben dabei erhalten (Firestore-Offline-Speicher).
 
 Die laufende Version steht unter «Konto», auf der Anmeldeseite und in der Verwaltung: Versionsnummer, Commit
@@ -136,7 +137,7 @@ Testverein (z. B. `test`) mit erfundenen Daten getestet:
 
 ```
 operators/{uid}
-clubs/{clubId}                     name, shortName, color, logoPath, twint, debtLimit
+clubs/{clubId}                     name, shortName, color, logoPath, twint, debtLimit, membershipFees
   access/{email}                   email, memberId, role (member|helper|treasurer|auditor)   – wer sich anmelden darf
   members/{id}                     lastName, firstName, email, phone, role, active, reference, feeExempt
   products/{id}                    name, category, price (Rappen), color, active, sortOrder, unit, minStock{storageLocationId: n}

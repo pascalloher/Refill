@@ -4,6 +4,7 @@ import {
 } from 'firebase/auth';
 import { VersionInfo } from '../components/VersionInfo';
 import { auth } from '../lib/firebase';
+import { MIN_PASSWORD_LENGTH } from '../lib/limits';
 import { normalizeEmail } from '../lib/text';
 
 type Mode = 'signIn' | 'signUp' | 'reset';
@@ -12,7 +13,8 @@ const MESSAGES: Record<string, string> = {
   'auth/invalid-credential': 'E-Mail oder Passwort stimmt nicht.',
   'auth/invalid-email': 'Diese E-Mail-Adresse ist ungültig.',
   'auth/email-already-in-use': 'Für diese E-Mail gibt es schon ein Konto. Bitte anmelden.',
-  'auth/weak-password': 'Das Passwort braucht mindestens 8 Zeichen.',
+  'auth/weak-password': `Das Passwort braucht mindestens ${MIN_PASSWORD_LENGTH} Zeichen.`,
+  'auth/password-does-not-meet-requirements': `Das Passwort braucht mindestens ${MIN_PASSWORD_LENGTH} Zeichen.`,
   'auth/too-many-requests': 'Zu viele Versuche. Bitte warte einen Moment.',
   'auth/network-request-failed': 'Keine Verbindung. Bitte prüfe den Empfang.'
 };
@@ -32,7 +34,7 @@ export default function Login() {
       const mail = normalizeEmail(email);
       if (mode === 'signIn') await signInWithEmailAndPassword(auth, mail, password);
       else if (mode === 'signUp') {
-        if (password.length < 8) throw { code: 'auth/weak-password' };
+        if (password.length < MIN_PASSWORD_LENGTH) throw { code: 'auth/weak-password' };
         const cred = await createUserWithEmailAndPassword(auth, mail, password);
         await sendEmailVerification(cred.user);
       } else {
@@ -58,7 +60,7 @@ export default function Login() {
         </label>
         {mode !== 'reset' && (
           <label className="field">Passwort
-            <input type="password" required minLength={mode === 'signUp' ? 8 : undefined}
+            <input type="password" required minLength={mode === 'signUp' ? MIN_PASSWORD_LENGTH : undefined}
               autoComplete={mode === 'signUp' ? 'new-password' : 'current-password'}
               value={password} onChange={(e) => setPassword(e.target.value)} />
           </label>

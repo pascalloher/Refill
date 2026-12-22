@@ -1,32 +1,244 @@
-import { addDoc, collection, doc, serverTimestamp, writeBatch, type WriteBatch } from 'firebase/firestore';
-import { auth, db } from './firebase';
-import type { CashEntryType, PaymentMethod, StockMovementType } from './types';
+import {
+  collection, deleteDoc, doc, runTransaction, serverTimestamp, setDoc, Timestamp, writeBatch, type Firestore, type WriteBatch
+} from 'firebase/firestore';
+import { isoToCh, todayIso } from './format';
+import { UPLOAD_LIMITS, type UploadKind } from './limits';
+import type { CashEntryType, HelperDay, Member, PaymentMethod, PickupLocation, Product, Purchase, StockMovementType } from './types';
 
-const stamp = () => ({ createdAt: serverTimestamp(), createdBy: auth.currentUser!.uid });
+export interface Ctx { db: Firestore; base: string; uid: string; }
 
-function write(path: string, data: Record<string, unknown>, batch?: WriteBatch) {
-  if (batch) { batch.set(doc(collection(db, path)), data); return Promise.resolve(); }
-  return addDoc(collection(db, path), data);
+export class ActionError extends Error {}
+
+// Regeln dürfen pro Batch höchstens 20 Dokumente nachschlagen
+export const MAX_LOOKUPS_PER_BATCH = 15;
+const MEMBERS_PER_BATCH = 7;
+
+const newRef = (ctx: Ctx, coll: string) => doc(collection(ctx.db, `${ctx.base}/${coll}`));
+const stamp = (ctx: Ctx) => ({ createdAt: serverTimestamp(), createdBy: ctx.uid });
+
+function chunks<T>(list: T[], size: number): T[][] {
+  const result: T[][] = [];
+  for (let i = 0; i < list.length; i += size) result.push(list.slice(i, i + size));
+  return result;
 }
 
-export function addTreasurerEntry(clubPath: string, d: {
+interface TreasurerEntry {
   type: 'payment' | 'carryover' | 'adjustment'; memberId: string; amount: number; note: string; date: string;
   method?: PaymentMethod; fee?: number;
-}, batch?: WriteBatch) {
-  const data: Record<string, unknown> = { type: d.type, memberId: d.memberId, amount: d.amount, note: d.note, date: d.date, ...stamp() };
-  if (d.method) data.method = d.method;
-  if (d.fee) data.fee = d.fee;
-  return write(`${clubPath}/transactions`, data, batch);
 }
-
-export function addCashEntry(clubPath: string, d: { date: string; note: string; amount: number; type: CashEntryType }, batch?: WriteBatch) {
-  return write(`${clubPath}/cashBook`, { ...d, ...stamp() }, batch);
-}
-
-export function addStockMovement(clubPath: string, d: {
+interface StockEntry {
   type: StockMovementType; productId: string; storageLocationId: string; quantity: number; reason: string; purchaseId?: string;
-}, batch?: WriteBatch) {
-  return write(`${clubPath}/stockMovements`, { ...d, ...stamp() }, batch);
+}
+export interface CashInput { date: string; note: string; amount: number; type: CashEntryType; }
+
+const short = (text: string) => Array.from(text).slice(0, 200).join('');
+
+function putTreasurerEntry(ctx: Ctx, batch: WriteBatch, entry: TreasurerEntry, id?: string) {
+  const ref = id ? doc(ctx.db, `${ctx.base}/transactions/${id}`) : newRef(ctx, 'transactions');
+  batch.set(ref, { ...entry, note: short(entry.note), ...stamp(ctx) });
+}
+function putCash(ctx: Ctx, batch: WriteBatch, entry: CashInput) {
+  batch.set(newRef(ctx, 'cashBook'), { ...entry, note: short(entry.note), ...stamp(ctx) });
+}
+function putStock(ctx: Ctx, batch: WriteBatch, entry: StockEntry, id?: string) {
+  const ref = id ? doc(ctx.db, `${ctx.base}/stockMovements/${id}`) : newRef(ctx, 'stockMovements');
+  batch.set(ref, { ...entry, reason: short(entry.reason), ...stamp(ctx) });
 }
 
-export const newBatch = () => writeBatch(db);
+export interface ConsumptionData {
+  type: 'consumption'; memberId: string; productId: string; productName: string; quantity: number; price: number; amount: number;
+  pickupLocationId: string; storageLocationId: string; helperDayId: string | null;
+}
+
+export function bookConsumption(ctx: Ctx, memberId: string, product: Product, location: PickupLocation, helperDay: HelperDay | null) {
+  const ref = newRef(ctx, 'transactions');
+  const data: ConsumptionData = {
+    type: 'consumption', memberId, productId: product.id, productName: product.name, quantity: 1, price: product.price,
+    amount: helperDay ? 0 : product.price, pickupLocationId: location.id, storageLocationId: location.storageLocationId,
+    helperDayId: helperDay?.id ?? null
+  };
+  return { id: ref.id, data, done: setDoc(ref, { ...data, ...stamp(ctx), clientTime: Timestamp.now() }) };
+}
+
+export function reverseConsumption(ctx: Ctx, id: string, data: ConsumptionData) {
+  return setDoc(doc(ctx.db, `${ctx.base}/transactions/reversal_${id}`), {
+    ...data, type: 'reversal', reversalOf: id, quantity: -data.quantity, amount: -data.amount, ...stamp(ctx), clientTime: Timestamp.now()
+  });
+}
+
+export function recordPayment(ctx: Ctx, p: {
+  memberId: string; memberName: string; drinks: number; fee: number; method: PaymentMethod; date: string; note: string;
+}) {
+  const batch = writeBatch(ctx.db);
+  putTreasurerEntry(ctx, batch, {
+    type: 'payment', memberId: p.memberId, amount: -p.drinks, method: p.method, date: p.date, note: p.note, ...(p.fee > 0 ? { fee: p.fee } : {})
+  });
+  if (p.method === 'cash') {
+    putCash(ctx, batch, { date: p.date, note: `Bareinnahme ${p.memberName}`, amount: p.drinks, type: 'income' });
+    if (p.fee > 0) putCash(ctx, batch, { date: p.date, note: `Mitgliederbeitrag bar ${p.memberName}`, amount: p.fee, type: 'income' });
+  }
+  return batch.commit();
+}
+
+export function recordAdjustment(ctx: Ctx, memberId: string, amount: number, note: string) {
+  const batch = writeBatch(ctx.db);
+  putTreasurerEntry(ctx, batch, { type: 'adjustment', memberId, amount, note, date: todayIso() });
+  return batch.commit();
+}
+
+export function recordCash(ctx: Ctx, entry: CashInput) {
+  const batch = writeBatch(ctx.db);
+  putCash(ctx, batch, entry);
+  return batch.commit();
+}
+
+export function saveMember(ctx: Ctx, member: Omit<Member, 'id'>, id: string | undefined, previousEmail: string) {
+  const batch = writeBatch(ctx.db);
+  const ref = id ? doc(ctx.db, `${ctx.base}/members/${id}`) : newRef(ctx, 'members');
+  batch.set(ref, member);
+  if (previousEmail && (previousEmail !== member.email || !member.active)) batch.delete(doc(ctx.db, `${ctx.base}/access/${previousEmail}`));
+  if (member.email && member.active) {
+    batch.set(doc(ctx.db, `${ctx.base}/access/${member.email}`), { email: member.email, memberId: ref.id, role: member.role });
+  }
+  return batch.commit();
+}
+
+export interface ImportEntry { lastName: string; firstName: string; email: string; balance: number; existing?: Member; }
+
+export const carryoverId = (cutoff: string, memberId: string) => `carryover_${cutoff}_${memberId}`;
+
+export async function importBalances(ctx: Ctx, entries: ImportEntry[], cutoff: string, shortName: string, memberCount: number) {
+  let counter = memberCount;
+  for (const part of chunks(entries, MEMBERS_PER_BATCH)) {
+    const batch = writeBatch(ctx.db);
+    let ops = 0;
+    for (const e of part) {
+      let id = e.existing?.id;
+      if (!e.existing) {
+        const ref = newRef(ctx, 'members');
+        id = ref.id;
+        counter += 1;
+        batch.set(ref, {
+          lastName: e.lastName, firstName: e.firstName, email: e.email, phone: '', role: 'member', active: true,
+          reference: `${shortName}-${String(counter).padStart(3, '0')}`, feeExempt: false
+        });
+        if (e.email) batch.set(doc(ctx.db, `${ctx.base}/access/${e.email}`), { email: e.email, memberId: id, role: 'member' });
+        ops += 1;
+      } else if (e.email && !e.existing.email && e.existing.active) {
+        batch.update(doc(ctx.db, `${ctx.base}/members/${id}`), { email: e.email });
+        batch.set(doc(ctx.db, `${ctx.base}/access/${e.email}`), { email: e.email, memberId: id, role: e.existing.role });
+        ops += 1;
+      }
+      if (e.balance !== 0) {
+        putTreasurerEntry(ctx, batch, {
+          type: 'carryover', memberId: id!, amount: e.balance, note: `Übertrag per ${isoToCh(cutoff)}`, date: cutoff
+        }, carryoverId(cutoff, id!));
+        ops += 1;
+      }
+    }
+    if (ops) await batch.commit();
+  }
+}
+
+export function savePurchaseDraft(ctx: Ctx, purchase: Purchase) {
+  const { id, ...data } = purchase;
+  return setDoc(doc(ctx.db, `${ctx.base}/purchases/${id}`), { ...data, status: 'draft' });
+}
+
+export function postPurchase(ctx: Ctx, purchase: Purchase) {
+  const { id, ...data } = purchase;
+  const totals = new Map<string, { productId: string; storageLocationId: string; quantity: number }>();
+  for (const i of purchase.items) {
+    if (!i.productId || !i.storageLocationId) continue;
+    const key = `${i.productId}_${i.storageLocationId}`;
+    const entry = totals.get(key) ?? { productId: i.productId, storageLocationId: i.storageLocationId, quantity: 0 };
+    entry.quantity += i.quantity;
+    totals.set(key, entry);
+  }
+  const lookups = new Set([...totals.values()].flatMap((t) => [t.productId, t.storageLocationId]));
+  if (lookups.size > MAX_LOOKUPS_PER_BATCH) {
+    throw new ActionError('Der Einkauf enthält zu viele verschiedene Produkte. Bitte auf zwei Einkäufe aufteilen.');
+  }
+  const batch = writeBatch(ctx.db);
+  batch.set(doc(ctx.db, `${ctx.base}/purchases/${id}`), { ...data, status: 'posted' });
+  for (const [key, t] of totals) {
+    if (t.quantity === 0) continue;
+    putStock(ctx, batch, { type: 'purchase', ...t, reason: `${purchase.supplier} ${isoToCh(purchase.date)}`, purchaseId: id }, `purchase_${id}_${key}`);
+  }
+  if (purchase.paymentMethod === 'cash' && purchase.total !== 0) {
+    putCash(ctx, batch, { date: purchase.date, note: `Einkauf ${purchase.supplier}`, amount: -purchase.total, type: 'expense' });
+  }
+  return batch.commit();
+}
+
+export function reimbursePurchase(ctx: Ctx, purchase: Purchase) {
+  const batch = writeBatch(ctx.db);
+  putCash(ctx, batch, {
+    date: todayIso(), type: 'expense', amount: -purchase.total,
+    note: `Rückerstattung Einkauf ${purchase.supplier} ${isoToCh(purchase.date)} an ${purchase.paidBy}`
+  });
+  batch.update(doc(ctx.db, `${ctx.base}/purchases/${purchase.id}`), { reimbursed: true });
+  return batch.commit();
+}
+
+export const deletePurchaseDraft = (ctx: Ctx, id: string) => deleteDoc(doc(ctx.db, `${ctx.base}/purchases/${id}`));
+
+export function adjustStock(ctx: Ctx, productId: string, storageLocationId: string, quantity: number, reason: string) {
+  const batch = writeBatch(ctx.db);
+  putStock(ctx, batch, { type: reason === 'Anfangsbestand' ? 'opening' : 'adjustment', productId, storageLocationId, quantity, reason });
+  return batch.commit();
+}
+
+export function transferStock(ctx: Ctx, productId: string, quantity: number, from: { id: string; name: string }, to: { id: string; name: string }) {
+  const batch = writeBatch(ctx.db);
+  putStock(ctx, batch, { type: 'transfer', productId, storageLocationId: from.id, quantity: -quantity, reason: `nach ${to.name}` });
+  putStock(ctx, batch, { type: 'transfer', productId, storageLocationId: to.id, quantity, reason: `von ${from.name}` });
+  return batch.commit();
+}
+
+export async function recordStocktake(ctx: Ctx, storageLocationId: string, differences: { productId: string; quantity: number }[]) {
+  for (const part of chunks(differences.filter((x) => x.quantity !== 0), MAX_LOOKUPS_PER_BATCH - 1)) {
+    const batch = writeBatch(ctx.db);
+    for (const x of part) putStock(ctx, batch, { type: 'stocktake', ...x, storageLocationId, reason: 'Inventurdifferenz' });
+    await batch.commit();
+  }
+}
+
+export async function announceUpload(ctx: Ctx, kind: UploadKind, size: number, contentType: string): Promise<string> {
+  const day = String(Math.floor(Date.now() / 86400000));
+  const uploadRef = newRef(ctx, 'uploads');
+  await runTransaction(ctx.db, async (tx) => {
+    const quotaRef = doc(ctx.db, `${ctx.base}/uploadQuota/${day}`);
+    const quota = await tx.get(quotaRef);
+    const bytes = (quota.data()?.bytes ?? 0) + size;
+    const count = (quota.data()?.count ?? 0) + 1;
+    if (bytes > UPLOAD_LIMITS.dailyBytes || count > UPLOAD_LIMITS.dailyCount) {
+      throw new ActionError(`Das Tageslimit von ${UPLOAD_LIMITS.dailyCount} Dateien bzw. ${UPLOAD_LIMITS.dailyBytes / 1048576} MB ist erreicht. Bitte morgen wieder versuchen.`);
+    }
+    tx.set(quotaRef, { bytes, count, lastUploadId: uploadRef.id });
+    tx.set(uploadRef, { kind, size, contentType, day, ...stamp(ctx) });
+  });
+  return uploadRef.id;
+}
+
+export interface NewClub {
+  id: string; name: string; shortName: string; color: string; lastName: string; firstName: string; email: string; storage: string; pickup: string;
+}
+
+export function createClub(db: Firestore, c: NewClub) {
+  const ctx: Ctx = { db, base: `clubs/${c.id}`, uid: '' };
+  const batch = writeBatch(db);
+  batch.set(doc(db, ctx.base), {
+    name: c.name, shortName: c.shortName, color: c.color, debtLimit: 10000, undoMinutes: 5, membershipFees: false, createdAt: serverTimestamp()
+  });
+  const memberRef = newRef(ctx, 'members');
+  batch.set(memberRef, {
+    lastName: c.lastName, firstName: c.firstName, email: c.email, phone: '', role: 'treasurer', active: true,
+    reference: `${c.shortName}-001`, feeExempt: false
+  });
+  batch.set(doc(db, `${ctx.base}/access/${c.email}`), { email: c.email, memberId: memberRef.id, role: 'treasurer' });
+  const storageRef = newRef(ctx, 'storageLocations');
+  batch.set(storageRef, { name: c.storage, active: true });
+  batch.set(newRef(ctx, 'pickupLocations'), { name: c.pickup, active: true, storageLocationId: storageRef.id });
+  return batch.commit();
+}

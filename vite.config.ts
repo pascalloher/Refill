@@ -33,7 +33,7 @@ export default defineConfig({
     react(),
     versionFile(),
     VitePWA({
-      registerType: 'autoUpdate',
+      registerType: 'prompt',
       injectRegister: false,
       includeAssets: ['icon.svg'],
       manifest: {

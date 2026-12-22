@@ -4,6 +4,7 @@ import { collectionGroup, doc, getDoc, onSnapshot, query, where } from 'firebase
 import { auth, db } from './firebase';
 import type { Access, Club } from './types';
 import { normalizeEmail } from './text';
+import { useDocument } from './hooks';
 
 export interface ClubAccess { clubId: string; access: Access; }
 
@@ -12,32 +13,40 @@ interface Session {
   loading: boolean;
   accesses: ClubAccess[];
   operator: boolean;
+  error: boolean;
 }
+interface Rights { uid: string; accesses: ClubAccess[] | null; operator: boolean | null; error: boolean; }
 
-const SessionContext = createContext<Session>({ user: null, loading: true, accesses: [], operator: false });
+const SessionContext = createContext<Session>({ user: null, loading: true, accesses: [], operator: false, error: false });
 
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
-  const [accesses, setAccesses] = useState<ClubAccess[]>([]);
-  const [accessLoading, setAccessLoading] = useState(false);
-  const [operator, setOperator] = useState(false);
+  const [rights, setRights] = useState<Rights | null>(null);
 
   useEffect(() => onAuthStateChanged(auth, (u) => { setUser(u); setAuthLoading(false); }), []);
 
   useEffect(() => {
-    if (!user || !user.emailVerified || !user.email) { setAccesses([]); setOperator(false); return; }
-    setAccessLoading(true);
-    getDoc(doc(db, 'operators', user.uid)).then((s) => setOperator(s.exists())).catch(() => setOperator(false));
+    if (!user || !user.emailVerified || !user.email) return;
+    let active = true;
+    const uid = user.uid;
+    const update = (patch: Partial<Rights>) => {
+      if (active) setRights((r) => ({ ...(r?.uid === uid ? r : { uid, accesses: null, operator: null, error: false }), ...patch }));
+    };
+    getDoc(doc(db, 'operators', uid)).then((s) => update({ operator: s.exists() }), () => update({ operator: false }));
     const q = query(collectionGroup(db, 'access'), where('email', '==', normalizeEmail(user.email)));
-    return onSnapshot(q, (snap) => {
-      setAccesses(snap.docs.map((d) => ({ clubId: d.ref.parent.parent!.id, access: d.data() as Access })));
-      setAccessLoading(false);
-    }, () => { setAccesses([]); setAccessLoading(false); });
+    const stop = onSnapshot(q, (snap) => {
+      update({ accesses: snap.docs.map((d) => ({ clubId: d.ref.parent.parent!.id, access: d.data() as Access })), error: false });
+    }, () => update({ accesses: [], error: true }));
+    return () => { active = false; stop(); };
   }, [user]);
 
+  const current = user && rights?.uid === user.uid ? rights : null;
+  const rightsLoading = !!user?.emailVerified && (!current || current.accesses === null || current.operator === null);
   return (
-    <SessionContext.Provider value={{ user, loading: authLoading || accessLoading, accesses, operator }}>
+    <SessionContext.Provider value={{
+      user, loading: authLoading || rightsLoading, accesses: current?.accesses ?? [], operator: current?.operator ?? false, error: current?.error ?? false
+    }}>
       {children}
     </SessionContext.Provider>
   );
@@ -48,19 +57,17 @@ export const useSession = () => useContext(SessionContext);
 interface ClubContextValue { club: Club; access: Access; clubId: string; }
 const ClubContext = createContext<ClubContextValue | null>(null);
 
-export function ClubProvider({ clubId, children, fallback }: { clubId: string; children: ReactNode; fallback: ReactNode }) {
-  const { accesses, operator } = useSession();
+export function ClubProvider({ clubId, children, fallback, noAccess }: { clubId: string; children: ReactNode; fallback: ReactNode; noAccess: ReactNode }) {
+  const { accesses, operator, loading } = useSession();
   const access = accesses.find((x) => x.clubId === clubId)?.access
     ?? (operator ? { email: '', memberId: '', role: 'treasurer' as const } : undefined);
-  const [club, setClub] = useState<Club | null>(null);
-  useEffect(() => {
-    if (!access) return;
-    return onSnapshot(doc(db, 'clubs', clubId), (s) => setClub(s.exists() ? ({ id: s.id, ...s.data() } as Club) : null));
-  }, [clubId, !!access]);
+  const { data: club, loading: clubLoading } = useDocument<Club>(access ? `clubs/${clubId}` : null);
   useEffect(() => {
     if (club?.color) document.documentElement.style.setProperty('--accent', club.color);
+    return () => { document.documentElement.style.removeProperty('--accent'); };
   }, [club?.color]);
-  if (!access || !club) return <>{fallback}</>;
+  if (!access) return <>{loading ? fallback : noAccess}</>;
+  if (!club) return <>{clubLoading ? fallback : noAccess}</>;
   return <ClubContext.Provider value={{ club, access, clubId }}>{children}</ClubContext.Provider>;
 }
 

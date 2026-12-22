@@ -38,17 +38,20 @@ service cloud.firestore {
 
     match /clubs/{c} {
       function validClub(d) {
-        return d.keys().hasOnly(['name', 'shortName', 'color', 'logoPath', 'twint', 'debtLimit', 'undoMinutes', 'createdAt'])
+        return d.keys().hasOnly(['name', 'shortName', 'color', 'logoPath', 'twint', 'debtLimit', 'undoMinutes', 'membershipFees', 'createdAt'])
           && isText(d.name, 80) && isText(d.shortName, 12)
           && d.color is string && d.color.matches('^#[0-9A-Fa-f]{6}$')
           && (!('debtLimit' in d) || isRappen(d.debtLimit))
           && (!('undoMinutes' in d) || (d.undoMinutes is int && d.undoMinutes >= 0 && d.undoMinutes <= 10))
+          && (!('membershipFees' in d) || d.membershipFees is bool)
           && (!('twint' in d) || isText(d.twint, 40))
           && (!('logoPath' in d) || (d.logoPath is string && d.logoPath.matches('^clubs/' + c + '/logo/[A-Za-z0-9]{20}$')));
       }
       allow read: if hasAccess(c) || isOperator();
       allow create: if isOperator() && validClub(request.resource.data);
-      allow update: if isAdmin(c) && validClub(request.resource.data);
+      // createdAt bleibt gleich: ein zweites «Verein anlegen» überschreibt so keinen bestehenden Verein
+      allow update: if isAdmin(c) && validClub(request.resource.data)
+        && request.resource.data.get('createdAt', null) == resource.data.get('createdAt', null);
       allow delete: if false;
 
       match /access/{mail} {
@@ -68,29 +71,36 @@ service cloud.firestore {
           && request.resource.data.keys().hasOnly(['lastName', 'firstName', 'email', 'phone', 'role', 'active', 'reference', 'feeExempt'])
           && isText(request.resource.data.lastName, 80) && isText(request.resource.data.firstName, 80)
           && request.resource.data.role in ['member', 'helper', 'treasurer', 'auditor']
-          && request.resource.data.active is bool;
+          && request.resource.data.active is bool && request.resource.data.feeExempt is bool
+          && isText(request.resource.data.email, 254) && isText(request.resource.data.phone, 40)
+          && isText(request.resource.data.reference, 40);
         allow delete: if false;
       }
 
       match /products/{id} {
         allow read: if hasAccess(c) || isOperator();
-        allow write: if isAdmin(c)
+        allow create, update: if isAdmin(c)
+          && request.resource.data.keys().hasOnly(['name', 'category', 'price', 'color', 'active', 'sortOrder', 'unit', 'minStock'])
           && isText(request.resource.data.name, 60)
           && isRappen(request.resource.data.price) && request.resource.data.price >= 0
           && request.resource.data.active is bool;
       }
       match /storageLocations/{id} {
         allow read: if hasAccess(c) || isOperator();
-        allow write: if isAdmin(c) && isText(request.resource.data.name, 60) && request.resource.data.active is bool;
+        allow create, update: if isAdmin(c) && request.resource.data.keys().hasOnly(['name', 'active'])
+          && isText(request.resource.data.name, 60) && request.resource.data.active is bool;
       }
       match /pickupLocations/{id} {
         allow read: if hasAccess(c) || isOperator();
-        allow write: if isAdmin(c) && isText(request.resource.data.name, 60) && request.resource.data.active is bool
+        allow create, update: if isAdmin(c) && request.resource.data.keys().hasOnly(['name', 'active', 'storageLocationId'])
+          && isText(request.resource.data.name, 60) && request.resource.data.active is bool
           && existsAfter(/databases/$(database)/documents/clubs/$(c)/storageLocations/$(request.resource.data.storageLocationId));
       }
       match /helperDays/{id} {
         allow read: if hasAccess(c) || isOperator();
-        allow write: if isAdmin(c) && isText(request.resource.data.occasion, 80)
+        allow create, update: if isAdmin(c) && request.resource.data.keys().hasOnly(['occasion', 'start', 'end', 'message'])
+          && isText(request.resource.data.occasion, 80)
+          && (!('message' in request.resource.data) || isText(request.resource.data.message, 2000))
           && request.resource.data.start is timestamp && request.resource.data.end is timestamp
           && request.resource.data.end > request.resource.data.start;
       }
@@ -104,10 +114,11 @@ service cloud.firestore {
         allow update, delete: if false;
       }
 
-      function helperDayRunning(c, hid) {
+      function helperDayRunning(c, hid, clientTime) {
         let h = clubDoc(c, 'helperDays', hid);
-        // 24 h Kulanz für offline erfasste Buchungen
-        return request.time >= h.start && request.time <= h.end + duration.value(24, 'h');
+        // Erfasst während des Helfertags, übertragen bis 24 h danach (offline)
+        return clientTime >= h.start && clientTime <= h.end
+          && request.time >= h.start && request.time <= h.end + duration.value(24, 'h');
       }
 
       function consumptionOk(c, d) {
@@ -120,14 +131,14 @@ service cloud.firestore {
                               'pickupLocationId', 'storageLocationId', 'helperDayId', 'createdAt', 'clientTime', 'createdBy'])
           && d.type == 'consumption'
           && (d.memberId == myMember(c)
-              || (isHelper(c) && exists(/databases/$(database)/documents/clubs/$(c)/members/$(d.memberId))))
+              || (isHelper(c) && clubDoc(c, 'members', d.memberId).active == true))
           && d.quantity is int && d.quantity >= 1 && d.quantity <= 20
           && p.active == true && d.price == p.price && d.productName == p.name
           && loc.active == true && d.storageLocationId == loc.storageLocationId
           && d.createdAt == request.time && d.clientTime is timestamp
           && d.createdBy == request.auth.uid
           && ((d.helperDayId == null && d.amount == d.price * d.quantity)
-              || (d.helperDayId is string && d.amount == 0 && helperDayRunning(c, d.helperDayId)));
+              || (d.helperDayId is string && d.amount == 0 && helperDayRunning(c, d.helperDayId, d.clientTime)));
       }
 
       function reversalOk(c, tid, d) {
@@ -155,6 +166,7 @@ service cloud.firestore {
           && existsAfter(/databases/$(database)/documents/clubs/$(c)/members/$(d.memberId))
           && isRappen(d.amount)
           && (d.type != 'payment' || (d.amount < 0 && d.method in ['twint', 'cash', 'bank']))
+          && (!('fee' in d) || (d.type == 'payment' && isRappen(d.fee) && d.fee > 0))
           && isText(d.note, 200)
           && d.date is string && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
           && d.createdAt == request.time && d.createdBy == request.auth.uid;
@@ -164,7 +176,10 @@ service cloud.firestore {
         allow read: if seesAll(c);
         allow create: if isAdmin(c)
           && request.resource.data.type in ['purchase', 'adjustment', 'transfer', 'stocktake', 'opening']
-          && request.resource.data.quantity is int
+          && request.resource.data.keys().hasOnly(['type', 'productId', 'storageLocationId', 'quantity', 'reason', 'purchaseId', 'createdAt', 'createdBy'])
+          && request.resource.data.quantity is int && request.resource.data.quantity != 0
+          && request.resource.data.quantity >= -100000 && request.resource.data.quantity <= 100000
+          && isText(request.resource.data.reason, 200)
           && exists(/databases/$(database)/documents/clubs/$(c)/products/$(request.resource.data.productId))
           && exists(/databases/$(database)/documents/clubs/$(c)/storageLocations/$(request.resource.data.storageLocationId))
           && request.resource.data.createdAt == request.time
@@ -172,17 +187,25 @@ service cloud.firestore {
         allow update, delete: if false;
       }
 
+      function validPurchase(c, d) {
+        return d.keys().hasOnly(['date', 'supplier', 'total', 'paymentMethod', 'paidBy', 'items', 'receiptPath', 'status', 'reimbursed'])
+          && isRappen(d.total) && isText(d.supplier, 120) && isText(d.paidBy, 120)
+          && d.items is list && d.items.size() <= 60
+          && d.paymentMethod in ['clubCard', 'cash', 'private']
+          && d.status in ['draft', 'posted'] && d.reimbursed == false
+          && (d.get('receiptPath', null) == null
+            || (d.receiptPath is string && d.receiptPath.matches('^clubs/' + c + '/receipts/[A-Za-z0-9]{20}$')));
+      }
+
       match /purchases/{id} {
         allow read: if seesAll(c);
-        allow create: if isAdmin(c) && isRappen(request.resource.data.total)
-          && request.resource.data.paymentMethod in ['clubCard', 'cash', 'private']
-          && (request.resource.data.get('receiptPath', null) == null
-            || (request.resource.data.receiptPath is string
-              && request.resource.data.receiptPath.matches('^clubs/' + c + '/receipts/[A-Za-z0-9]{20}$')));
-        allow update: if isAdmin(c) && (resource.data.status == 'draft'
-          || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reimbursed']))
-          && (request.resource.data.get('receiptPath', null) == null
-            || request.resource.data.receiptPath.matches('^clubs/' + c + '/receipts/[A-Za-z0-9]{20}$'));
+        allow create: if isAdmin(c) && validPurchase(c, request.resource.data);
+        // Verbuchte Einkäufe: nur noch einmalig als rückerstattet markieren
+        allow update: if isAdmin(c) && (
+          (resource.data.status == 'draft' && validPurchase(c, request.resource.data))
+          || (resource.data.status == 'posted' && resource.data.paymentMethod == 'private'
+            && resource.data.reimbursed == false && request.resource.data.reimbursed == true
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reimbursed'])));
         allow delete: if isAdmin(c) && resource.data.status == 'draft';
       }
 
@@ -229,7 +252,9 @@ service cloud.firestore {
       match /cashBook/{id} {
         allow read: if seesAll(c);
         allow create: if isAdmin(c)
+          && request.resource.data.keys().hasOnly(['date', 'note', 'amount', 'type', 'createdAt', 'createdBy'])
           && isRappen(request.resource.data.amount)
+          && request.resource.data.date is string && request.resource.data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
           && request.resource.data.type in ['income', 'expense', 'withdrawal', 'deposit', 'difference', 'opening']
           && isText(request.resource.data.note, 200)
           && request.resource.data.createdAt == request.time
