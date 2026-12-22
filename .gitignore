@@ -7,3 +7,6 @@ dist
 firebase-debug.log
 firestore-debug.log
 gha-creds-*.json
+dist-e2e
+e2e-results
+e2e-screenshots

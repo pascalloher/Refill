@@ -27,7 +27,18 @@ function versionFile(): Plugin {
   };
 }
 
+// Tests laufen mit derselben Content-Security-Policy wie live, ergänzt um die lokalen Emulatoren
+function testHeaders(): Record<string, string> {
+  const hosting = JSON.parse(readFileSync('firebase.json', 'utf8')).hosting;
+  const policy: string = hosting.headers[0].headers.find((h: { key: string }) => h.key === 'Content-Security-Policy').value;
+  return {
+    'Content-Security-Policy': policy
+      .replace('connect-src', 'connect-src http://127.0.0.1:*').replace('img-src', 'img-src http://127.0.0.1:*').replace('; upgrade-insecure-requests', '')
+  };
+}
+
 export default defineConfig({
+  preview: { headers: process.env.E2E ? testHeaders() : {} },
   define: { __BUILD__: JSON.stringify(build) },
   plugins: [
     react(),
