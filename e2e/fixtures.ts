@@ -56,7 +56,7 @@ export async function signIn(page: Page, id: string) {
   await page.getByLabel('E-Mail').fill(`${id}@example.ch`);
   await page.getByLabel('Passwort').fill(PASSWORD);
   await page.getByRole('button', { name: 'Anmelden' }).click();
-  await expect(page.getByText('Getränk erfassen')).toBeVisible();
+  await expect(page.getByText('Getränk erfassen', { exact: true })).toBeVisible();
 }
 
 export const test = base.extend<{ problems: string[] }>({

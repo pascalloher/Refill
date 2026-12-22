@@ -35,7 +35,7 @@ test('Helfer erfasst für ein anderes Mitglied', async ({ page }) => {
 test('Mitglied kommt nicht in die Verwaltung', async ({ page }) => {
   await signIn(page, 'anna');
   await page.goto('/c/mfgo/admin/members');
-  await expect(page.getByText('Getränk erfassen')).toBeVisible();
+  await expect(page.getByText('Getränk erfassen', { exact: true })).toBeVisible();
 });
 
 test('fremder Verein zeigt eine klare Meldung', async ({ page }) => {
