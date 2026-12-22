@@ -26,6 +26,7 @@ export default defineConfig({
     env: {
       E2E: 'true',
       APP_VERSION: 'e2e',
+      APP_CHANNEL: 'preview',
       VITE_USE_EMULATOR: 'true',
       VITE_FIREBASE_API_KEY: 'demo-key',
       VITE_FIREBASE_AUTH_DOMAIN: 'demo-refill.firebaseapp.com',

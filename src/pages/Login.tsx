@@ -78,7 +78,7 @@ export default function Login() {
           {mode !== 'reset' && <button type="button" className="btn small" onClick={() => setMode('reset')}>Passwort vergessen</button>}
         </div>
       </form>
-      <div style={{ marginTop: 24, textAlign: 'center' }}><Link to="/privacy">Datenschutz</Link><VersionInfo /></div>
+      <div style={{ padding: '0 20px 20px', textAlign: 'center' }}><Link to="/privacy">Datenschutz</Link><VersionInfo /></div>
     </div>
   );
 }

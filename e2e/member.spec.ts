@@ -57,6 +57,16 @@ test('Konto löschen', async ({ page }) => {
   expect(await count('clubs/mfgo/access')).toBe(2);
 });
 
+test('Anmeldeseite passt auch mit Vorschau-Balken auf den Bildschirm', async ({ page }) => {
+  for (const size of [{ width: 412, height: 780 }, { width: 1280, height: 720 }]) {
+    await page.setViewportSize(size);
+    await page.goto('/');
+    await expect(page.getByText(/^Vorschau e2e/)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Anmelden' })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight)).toBeLessThanOrEqual(0);
+  }
+});
+
 test('neues Konto muss die E-Mail bestätigen', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Konto erstellen' }).click();

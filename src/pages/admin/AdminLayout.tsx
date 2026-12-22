@@ -22,12 +22,12 @@ const MENU: [string, string, string?][] = [
 ];
 
 function Content() {
-  const { error } = useAdminData();
+  const { error, loading } = useAdminData();
   return (
     <main className="content">
       <UpdateNotice />
       {error && <div className="error">Daten konnten nicht geladen werden: {error}</div>}
-      <Routes>
+      {loading ? <div className="empty">Laden …</div> : <Routes>
         <Route path="overview" element={<Overview />} />
         <Route path="members" element={<Members />} />
         <Route path="payments" element={<Payments />} />
@@ -39,7 +39,7 @@ function Content() {
         <Route path="reports" element={<Reports />} />
         <Route path="settings" element={<Settings />} />
         <Route path="*" element={<Navigate to="overview" replace />} />
-      </Routes>
+      </Routes>}
       <footer className="mobile-footer"><ThemeSwitch /><VersionInfo /></footer>
     </main>
   );
