@@ -1,10 +1,10 @@
 import type { DepositLine, DepositMovement, Product, Purchase } from './types';
 
-export const hasDeposit = (p: Product | undefined): p is Product => !!p && ((p.bottleDeposit ?? 0) > 0 || (p.crateDeposit ?? 0) > 0);
+export const hasDeposit = (p: Product | undefined): boolean => !!p && ((p.bottleDeposit ?? 0) > 0 || (p.crateDeposit ?? 0) > 0);
 
 // Flaschen und Harassen, die für eine Menge anfallen; negative Mengen ergeben eine Gutschrift
 export function depositFor(product: Product | undefined, quantity: number): DepositLine | null {
-  if (!hasDeposit(product) || quantity === 0) return null;
+  if (!product || !hasDeposit(product) || quantity === 0) return null;
   const bottles = product.bottleDeposit ? quantity : 0;
   const crates = product.crateDeposit && product.crateSize ? Math.trunc(quantity / product.crateSize) : 0;
   if (!bottles && !crates) return null;

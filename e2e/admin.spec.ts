@@ -22,6 +22,8 @@ test('Einkauf verbuchen erhöht das Inventar', async ({ page }) => {
   await page.getByLabel(/^Menge/).fill('24');
   await page.getByLabel('Betrag CHF').fill('31.20');
   await page.getByRole('button', { name: 'Freigeben und einlagern' }).click();
+  await expect(page.locator('.dialog .error')).toHaveCount(0);
+  await expect(page.locator('.dialog')).toHaveCount(0);
   await expect(page.getByText('verbucht', { exact: true })).toBeVisible();
   await page.goto('/c/mfgo/admin/inventory');
   await expect(page.getByRole('row', { name: /Quöllfrisch/ })).toContainText('24');

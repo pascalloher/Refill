@@ -158,6 +158,10 @@ describe('Depot beim Händler', () => {
     expect(depositBalances(movements).get('p0')).toEqual({ bottles: 24, crates: 1, amount: 1220 });
     expect(purchaseCost(p)).toBe(4080);
   });
+  it('Einkauf ohne Depot', async () => {
+    await postPurchase(ctx('kurt'), purchase({ deposits: [], returns: [], depositTotal: 0 }));
+    expect(await all('depositMovements')).toHaveLength(0);
+  });
   it('nur der Kassier passt Leergut an', async () => {
     const line = { productId: 'p0', bottles: 10, crates: 0, amount: 300 };
     await adjustDeposit(ctx('kurt'), line, 'gezählt');
