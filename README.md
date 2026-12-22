@@ -133,13 +133,29 @@ Testverein (z. B. `test`) mit erfundenen Daten getestet:
 - Änderungen an den Sicherheitsregeln lassen sich in Vorschauen nicht testen (die Regeln gelten projektweit).
   Sie werden in der CI mit dem Emulator getestet und erst mit dem Merge veröffentlicht.
 
+## Backups
+
+`bash scripts/setup-backup.sh` einmalig in der Google Cloud Shell ausführen: tägliches Backup von Firestore mit 14 Tagen
+Aufbewahrung und Löschschutz für die Datenbank. Belege und Logos liegen in Storage und sind darin nicht enthalten; die App
+kann sie nicht löschen oder überschreiben.
+
+Wiederherstellen geht immer in eine **neue** Datenbank, die laufende bleibt unverändert:
+
+```
+gcloud firestore backups list --location=europe-west6
+gcloud firestore databases restore --source-backup=<Name aus der Liste> --destination-database=restore-test
+```
+
+Einmal im Jahr testen und die Testdatenbank danach wieder löschen.
+
 ## Datenmodell
 
 ```
 operators/{uid}
-clubs/{clubId}                     name, shortName, color, logoPath, twint, debtLimit, membershipFees
+clubs/{clubId}                     name, shortName, color, logoPath, twint, debtLimit, membershipFees, contact
   access/{email}                   email, memberId, role (member|helper|treasurer|auditor)   – wer sich anmelden darf
   members/{id}                     lastName, firstName, email, phone, role, active, reference, feeExempt
+  directory/{memberId}             lastName, firstName, active   – für Helfer, ohne Kontaktdaten
   products/{id}                    name, category, price (Rappen), color, active, sortOrder, unit, minStock{storageLocationId: n}
   storageLocations/{id}            name, active
   pickupLocations/{id}             name, active, storageLocationId

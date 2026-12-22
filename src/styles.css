@@ -183,6 +183,10 @@ table.table { width: 100%; border-collapse: collapse; font-size: 15px; }
   h1 { font-size: 24px; }
 }
 
+:where(a) { color: inherit; }
+.card p, .card ul { margin: 0; }
+.card ul { padding-left: 20px; }
+
 .theme-switch { display: inline-flex; background: var(--surface-2); border: 1px solid var(--line); border-radius: 22px; padding: 3px; gap: 2px; }
 .theme-switch button { height: 36px; padding: 0 14px; border-radius: 18px; border: none; background: transparent; color: var(--text); font-weight: 500; cursor: pointer; }
 .theme-switch button[aria-checked="true"] { background: var(--text); color: var(--bg); font-weight: 700; }

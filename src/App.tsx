@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react';
-import { Link, Navigate, Route, Routes, useParams } from 'react-router-dom';
+import { Link, Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { ClubProvider, useSession } from './lib/session';
 import Login from './pages/Login';
 import VerifyEmail from './pages/VerifyEmail';
@@ -8,6 +8,7 @@ import Capture from './pages/Capture';
 import Account from './pages/Account';
 import Operator from './pages/Operator';
 
+const Privacy = lazy(() => import('./pages/Privacy'));
 const AdminLayout = lazy(() => import('./pages/admin/AdminLayout'));
 
 function Loading() { return <div className="empty" style={{ paddingTop: 80 }}>Laden …</div>; }
@@ -43,6 +44,8 @@ function QrRedirect() {
 
 export default function App() {
   const { user, loading } = useSession();
+  const { pathname } = useLocation();
+  if (pathname === '/privacy') return <Suspense fallback={<Loading />}><Privacy /></Suspense>;
   if (loading && !user) return <Loading />;
   if (!user) return <Login />;
   if (!user.emailVerified) return <VerifyEmail />;

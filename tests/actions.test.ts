@@ -2,14 +2,14 @@
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { assertFails, initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/rules-unit-testing';
-import { collection, doc, getDoc, getDocs, setDoc, Timestamp, type Firestore } from 'firebase/firestore';
+import { collection, deleteDoc, doc, getDoc, getDocs, setDoc, Timestamp, updateDoc, type Firestore } from 'firebase/firestore';
 import {
   ActionError, adjustStock, announceUpload, bookConsumption, carryoverId, createClub, deletePurchaseDraft, importBalances, postPurchase,
-  recordAdjustment, recordCash, recordPayment, recordStocktake, reimbursePurchase, reverseConsumption, saveMember, savePurchaseDraft,
-  transferStock, type Ctx, type ImportEntry
+  recordAdjustment, recordCash, recordPayment, recordStocktake, reimbursePurchase, removeOwnAccess, reverseConsumption, saveMember, savePurchaseDraft,
+  syncDirectory, transferStock, type Ctx, type ImportEntry
 } from '../src/lib/actions';
 import { stock, qty } from '../src/lib/calc';
-import type { HelperDay, Member, PickupLocation, Product, Purchase, StockMovement, Transaction } from '../src/lib/types';
+import type { DirectoryEntry, HelperDay, Member, PickupLocation, Product, Purchase, StockMovement, Transaction } from '../src/lib/types';
 
 let env: RulesTestEnvironment;
 const C = 'clubs/mfgo';
@@ -189,5 +189,37 @@ describe('Verein und Uploads', () => {
     await announceUpload(ctx('kurt'), 'receipt', 1000, 'image/jpeg');
     await announceUpload({ db: operator(), base: C, uid: 'u-op' }, 'logo', 1000, 'image/png');
     await assertFails(announceUpload(ctx('anna'), 'receipt', 1000, 'image/jpeg'));
+  });
+});
+
+describe('Datenschutz', () => {
+  it('Helfer sieht nur Namen, keine Kontaktdaten', async () => {
+    await syncDirectory(ctx('kurt'), await all<Member>('members'), []);
+    const entries = (await getDocs(collection(ctx('helga').db, `${C}/directory`))).docs.map((d) => d.data());
+    expect(entries).toHaveLength(5);
+    expect(Object.keys(entries[0]).sort()).toEqual(['active', 'firstName', 'lastName']);
+    await assertFails(getDocs(collection(ctx('helga').db, `${C}/members`)));
+    await assertFails(getDocs(collection(ctx('anna').db, `${C}/directory`)));
+  });
+  it('Verzeichnis folgt Import und Änderungen', async () => {
+    await importBalances(ctx('kurt'), [{ lastName: 'Neu', firstName: 'Nina', email: '', balance: 0 }], '2026-12-31', 'MFGO', 5);
+    expect((await all<DirectoryEntry>('directory')).map((d) => d.lastName)).toEqual(['Neu']);
+  });
+  it('Mitglied löscht den eigenen Zugang samt Kontaktdaten, die Buchungen bleiben', async () => {
+    await bookConsumption(ctx('anna'), 'm-anna', PRODUCT, LOCATION, null).done;
+    await removeOwnAccess(ctx('anna').db, 'anna@example.ch', [{ clubId: 'mfgo', memberId: 'm-anna' }]);
+    const member = (await all<Member>('members')).find((m) => m.id === 'm-anna')!;
+    expect([member.lastName, member.email]).toEqual(['anna', '']);
+    expect(await all('transactions')).toHaveLength(1);
+    await assertFails(bookConsumption(ctx('anna'), 'm-anna', PRODUCT, LOCATION, null).done);
+  });
+  it('Fremden Zugang löschen oder den eigenen Namen ändern geht nicht', async () => {
+    await assertFails(removeOwnAccess(ctx('anna').db, 'helga@example.ch', [{ clubId: 'mfgo', memberId: 'm-helga' }]));
+    await assertFails(updateDoc(doc(ctx('anna').db, `${C}/members/m-anna`), { lastName: 'x', email: '', phone: '' }));
+    await assertFails(updateDoc(doc(ctx('anna').db, `${C}/members/m-anna`), { email: 'fremd@example.ch' }));
+  });
+  it('Wer ein Amt hat, kann den eigenen Zugang nicht löschen', async () => {
+    await assertFails(deleteDoc(doc(ctx('rita').db, `${C}/access/rita@example.ch`)));
+    await assertFails(removeOwnAccess(ctx('rita').db, 'rita@example.ch', [{ clubId: 'mfgo', memberId: 'm-rita' }]));
   });
 });

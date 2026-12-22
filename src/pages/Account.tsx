@@ -8,6 +8,7 @@ import { balance, timeMs, withRunningBalance } from '../lib/calc';
 import type { Member, PickupLocation, Transaction } from '../lib/types';
 import AppNav from '../components/AppNav';
 import { VersionInfo } from '../components/VersionInfo';
+import { DeleteAccount } from '../components/DeleteAccount';
 import { ThemeSwitch } from '../components/ThemeSwitch';
 
 const METHOD: Record<string, string> = { twint: 'TWINT', cash: 'bar', bank: 'Bank' };
@@ -102,6 +103,12 @@ export default function Account() {
           <h2>Darstellung</h2>
           <ThemeSwitch />
           <div className="muted text-small">«Automatisch» folgt der Einstellung von Gerät und Browser. Die Wahl gilt nur auf diesem Gerät.</div>
+        </section>
+        <section className="card stack" style={{ gap: 10 }}>
+          <h2>Datenschutz</h2>
+          {club.contact && <div className="muted text-small">Kontakt deines Vereins: {club.contact}</div>}
+          <Link to="/privacy">Welche Daten gespeichert werden</Link>
+          <DeleteAccount openAmount={open} />
         </section>
         <div style={{ padding: '8px 4px' }}><VersionInfo /></div>
       </div>

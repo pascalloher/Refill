@@ -38,12 +38,13 @@ service cloud.firestore {
 
     match /clubs/{c} {
       function validClub(d) {
-        return d.keys().hasOnly(['name', 'shortName', 'color', 'logoPath', 'twint', 'debtLimit', 'undoMinutes', 'membershipFees', 'createdAt'])
+        return d.keys().hasOnly(['name', 'shortName', 'color', 'logoPath', 'twint', 'debtLimit', 'undoMinutes', 'membershipFees', 'contact', 'createdAt'])
           && isText(d.name, 80) && isText(d.shortName, 12)
           && d.color is string && d.color.matches('^#[0-9A-Fa-f]{6}$')
           && (!('debtLimit' in d) || isRappen(d.debtLimit))
           && (!('undoMinutes' in d) || (d.undoMinutes is int && d.undoMinutes >= 0 && d.undoMinutes <= 10))
           && (!('membershipFees' in d) || d.membershipFees is bool)
+          && (!('contact' in d) || isText(d.contact, 120))
           && (!('twint' in d) || isText(d.twint, 40))
           && (!('logoPath' in d) || (d.logoPath is string && d.logoPath.matches('^clubs/' + c + '/logo/[A-Za-z0-9]{20}$')));
       }
@@ -62,11 +63,13 @@ service cloud.firestore {
           && mail == mail.lower()
           && request.resource.data.role in ['member', 'helper', 'treasurer', 'auditor']
           && existsAfter(/databases/$(database)/documents/clubs/$(c)/members/$(request.resource.data.memberId));
-        allow delete: if isAdmin(c);
+        // Mitglieder und Helfer dürfen ihren eigenen Zugang löschen (Konto löschen)
+        allow delete: if isAdmin(c)
+          || (signedIn() && mail == myEmail() && resource.data.role in ['member', 'helper']);
       }
 
       match /members/{mid} {
-        allow read: if seesAll(c) || isHelper(c) || (hasAccess(c) && myMember(c) == mid);
+        allow read: if seesAll(c) || (hasAccess(c) && myMember(c) == mid);
         allow create, update: if isAdmin(c)
           && request.resource.data.keys().hasOnly(['lastName', 'firstName', 'email', 'phone', 'role', 'active', 'reference', 'feeExempt'])
           && isText(request.resource.data.lastName, 80) && isText(request.resource.data.firstName, 80)
@@ -74,6 +77,20 @@ service cloud.firestore {
           && request.resource.data.active is bool && request.resource.data.feeExempt is bool
           && isText(request.resource.data.email, 254) && isText(request.resource.data.phone, 40)
           && isText(request.resource.data.reference, 40);
+        // Konto löschen: eigene Kontaktdaten entfernen, sonst nichts
+        allow update: if hasRole(c, ['member', 'helper']) && myMember(c) == mid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['email', 'phone'])
+          && request.resource.data.email == '' && request.resource.data.phone == '';
+        allow delete: if false;
+      }
+
+      // Nur Namen, damit Helfer keine Kontaktdaten sehen
+      match /directory/{mid} {
+        allow read: if seesAll(c) || isHelper(c);
+        allow create, update: if isAdmin(c)
+          && request.resource.data.keys().hasOnly(['lastName', 'firstName', 'active'])
+          && isText(request.resource.data.lastName, 80) && isText(request.resource.data.firstName, 80)
+          && request.resource.data.active is bool;
         allow delete: if false;
       }
 

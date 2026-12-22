@@ -17,7 +17,7 @@ unter «Konto» und in der Verwaltung (Version, Commit und Buildzeitpunkt).
 ## Massnahmen
 
 - Alle Zugriffe werden serverseitig durch die Firebase-Sicherheitsregeln geprüft und getestet (`npm run test:rules`).
-- Datensparsamkeit: keine Analytics, kein Tracking, keine Skripte von Dritten; Daten in `europe-west6` (Zürich).
+- Datensparsamkeit: keine Analytics, kein Tracking, keine Skripte von Dritten; Vereinsdaten in `europe-west6` (Zürich), Anmeldung über Firebase Authentication (USA).
 - Strenge Content-Security-Policy und Security-Header im Hosting (`firebase.json`).
 - Abhängigkeiten werden durch Dependabot aktualisiert, `npm audit` läuft in jeder CI; GitHub Actions sind auf Commit-SHAs gepinnt.
 - Zu jedem Build wird eine SBOM im CycloneDX-Format erzeugt (CI-Artefakt `sbom`).
