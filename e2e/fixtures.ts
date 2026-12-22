@@ -65,7 +65,11 @@ export const test = base.extend<{ problems: string[] }>({
     await seed();
     const problems: string[] = [];
     page.on('pageerror', (e) => problems.push(e.message));
-    page.on('console', (m) => { if (/Content Security Policy|permission-denied|Missing or insufficient/i.test(m.text())) problems.push(m.text()); });
+    page.on('console', (m) => {
+      // Firestore prüft ohne Verbindung google.com; dass die Policy das sperrt, ist gewollt
+      if (m.text().includes('google.com/images/cleardot.gif')) return;
+      if (/Content Security Policy|permission-denied|Missing or insufficient/i.test(m.text())) problems.push(m.text());
+    });
     await use(problems);
     expect(problems).toEqual([]);
   }, { auto: true }]

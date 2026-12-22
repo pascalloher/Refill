@@ -3,10 +3,10 @@ import { count, expect, put, signIn, test } from './fixtures';
 test('Barzahlung verbuchen landet im Kassabuch', async ({ page }) => {
   await signIn(page, 'kurt');
   await page.goto('/c/mfgo/admin/payments');
-  await page.getByLabel('Mitglied', { exact: true }).selectOption({ index: 2 });
+  await page.getByLabel(/^Mitglied/).first().selectOption({ index: 2 });
   await expect(page.getByLabel('davon Mitgliederbeitrag')).toHaveCount(0);
   await page.getByLabel('Betrag CHF').fill('20');
-  await page.getByLabel('Art', { exact: true }).selectOption('cash');
+  await page.getByLabel(/^Art/).selectOption('cash');
   await page.getByRole('button', { name: 'Zahlung verbuchen' }).dblclick();
   await expect(page.getByText(/CHF 20\.00 für .* verbucht/)).toBeVisible();
   expect(await count('clubs/mfgo/transactions')).toBe(1);
@@ -22,7 +22,7 @@ test('Einkauf verbuchen erhöht das Inventar', async ({ page }) => {
   await page.getByLabel(/^Menge/).fill('24');
   await page.getByLabel('Betrag CHF').fill('31.20');
   await page.getByRole('button', { name: 'Freigeben und einlagern' }).click();
-  await expect(page.getByText('verbucht')).toBeVisible();
+  await expect(page.getByText('verbucht', { exact: true })).toBeVisible();
   await page.goto('/c/mfgo/admin/inventory');
   await expect(page.getByRole('row', { name: /Quöllfrisch/ })).toContainText('24');
 });
@@ -72,7 +72,7 @@ for (const scheme of ['light', 'dark'] as const) {
         await page.goto(`/c/mfgo/${path}`);
         await expect(page.locator('h1, .products').first()).toBeVisible();
         await page.waitForTimeout(400);
-        const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+        const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
         await page.screenshot({ path: `e2e-screenshots/${scheme}-${size.name}-${path.replace('/', '-')}.png`, fullPage: true });
         expect(overflow, `${path} ist auf ${size.name} zu breit`).toBeLessThanOrEqual(0);
       }
